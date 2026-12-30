@@ -26,7 +26,7 @@ function claimedLazyTabKey(tabId: number): Promise<string> {
   return accountStorageKey(`claimedLazyTab:${tabId}`);
 }
 
-async function rememberClaim(tabId: number, lazyId: string, storageKey?: string): Promise<void> {
+export async function rememberClaim(tabId: number, lazyId: string, storageKey?: string): Promise<void> {
   await browser.storage.session.set({ [storageKey?.replace(/^lazyRestoreEntries/, `claimedLazyTab:${tabId}`) ?? await claimedLazyTabKey(tabId)]: lazyId });
 }
 

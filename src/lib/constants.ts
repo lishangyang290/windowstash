@@ -3,6 +3,8 @@ export const SYNC_ALARM = 'windowstash-sync';
 export const CLEANUP_ALARM = 'windowstash-cleanup';
 export const LAZY_RECONCILIATION_ALARM = 'windowstash-lazy-reconciliation';
 export const WINDOW_ASSOCIATION_ALARM = 'windowstash-window-association';
+export const RESTORE_PREFIX = 'windowRestoring:';
+export const restoreKey = (windowId: number) => RESTORE_PREFIX + windowId;
 
 export const STORAGE_KEYS = {
   supabaseConfig: 'supabaseConfig',

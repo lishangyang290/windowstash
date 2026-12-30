@@ -1,5 +1,6 @@
 import { initializeDiagnostics } from '@/lib/storage/diagnostics';
 import { accountOwner } from '@/lib/storage/accountScope';
+import { restoreKey } from '@/lib/constants';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { browser, type Browser } from 'wxt/browser';
@@ -21,13 +22,12 @@ import {
   updateWorkspace,
   type WorkspaceWindowResolution,
 } from '@/features/workspaces/workspaceService';
-import { LazyTabResolutionError } from '@/features/workspaces/lazyRestore';
 import { validateWorkspaceName } from '@/features/workspaces/workspaceName';
 import type { WorkspaceLocalRecord, WorkspaceStatus } from '@/types/workspace';
 import { useVerifiedAccess } from '@/lib/supabase/useVerifiedAccess';
 import { WorkspaceActions } from './WorkspaceActions';
 import { acknowledgeDeletion, deletionNoticeKey, type DeletionNotice } from '@/features/workspaces/remoteDeletion';
-import { loadPopupWindow, readPopupWindow, type PopupSnapshot } from './startup';
+import { loadPopupWindow, readPopupWindow, watchPopupTabs, type PopupSnapshot } from './startup';
 import { startPopupPerformance, markPopupCommit, popupPerformanceSnapshot } from '@/lib/popupPerformance';
 import '@/styles/base.css';
 import './style.css';
@@ -41,7 +41,7 @@ const CHANGE_LABELS: Record<TabChangeKind, string> = {
   updated: '会更新',
 };
 
-function PopupPreparing({ error, onRetry }: { error: string; onRetry: () => void }) {
+function PopupPreparing({ error, restoring, onRetry }: { error: string; restoring: boolean; onRetry: () => void }) {
   return <main className="popup-shell popup-main-shell" data-popup-state="preparing" aria-busy={!error}>
     <header className="popup-header"><Logo /></header>
     <section className="popup-content">
@@ -49,7 +49,7 @@ function PopupPreparing({ error, onRetry }: { error: string; onRetry: () => void
         <span className="popup-skeleton popup-skeleton-title" />
         <span className="popup-skeleton popup-skeleton-subtitle" />
       </div>
-      <div className="unchanged-state" role={error ? 'alert' : 'status'}>{error || '正在准备当前工作区…'}</div>
+      <div className="unchanged-state" role={error ? 'alert' : 'status'}>{error || (restoring ? '正在恢复窗口标签页…' : '正在准备当前工作区…')}</div>
       {error ? <button className="button" onClick={onRetry}>重试</button> : null}
       <WorkspaceActions action={null} phase="idle" saveBlocked reopenBlocked reopenLabel="重新打开工作区" reopeningWorkspace={false} showReopen onSave={() => {}} onReopen={() => {}} />
     </section>
@@ -150,8 +150,8 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   const [renameError, setRenameError] = React.useState('');
   const [renaming, setRenaming] = React.useState(false);
   const [success, setSuccess] = React.useState('');
-  const [refreshing, setRefreshing] = React.useState(false);
-  const windowIdRef = React.useRef<number | null>(initial.windowId);
+  const preview = initial.resolution.status === 'resolved' && initial.resolution.preview;
+  const [refreshing, setRefreshing] = React.useState(Boolean(preview));
   const renameInputRef = React.useRef<HTMLInputElement>(null);
   const renameSubmittingRef = React.useRef(false);
   const refreshRevision = React.useRef(0);
@@ -163,7 +163,6 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
       const current = await readPopupWindow(knownWindowId);
       const next = await loadPopupWindow(accountKey, current);
       if (revision !== refreshRevision.current) return;
-      windowIdRef.current = next.windowId;
       setWindowId(next.windowId);
       setResolution(next.resolution);
       setRecord(next.resolution.record);
@@ -186,45 +185,36 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
     }
   }, [accountKey]);
 
-  const handleRefreshError = React.useCallback((reason: unknown) => {
-    setLogicalTabsReady(false);
-    setError(reason instanceof LazyTabResolutionError ? reason.message : '暂时无法读取当前窗口');
-  }, []);
-
   React.useEffect(() => {
-    const refreshBoundWindow = (changedWindowId: number) => {
-      if (changedWindowId === windowIdRef.current) void refresh(changedWindowId).catch(handleRefreshError);
-    };
-    const onCreated = (tab: { windowId: number }) => refreshBoundWindow(tab.windowId);
-    const onRemoved = (_tabId: number, info: { windowId: number }) => refreshBoundWindow(info.windowId);
-    const onUpdated = (_tabId: number, _changeInfo: unknown, tab: { windowId: number }) => refreshBoundWindow(tab.windowId);
-    const onMoved = (_tabId: number, info: { windowId: number }) => refreshBoundWindow(info.windowId);
-    const onAttached = (_tabId: number, info: { newWindowId: number }) => refreshBoundWindow(info.newWindowId);
-    const onDetached = (_tabId: number, info: { oldWindowId: number }) => refreshBoundWindow(info.oldWindowId);
-    const storageChanged = (changes: Record<string, unknown>) => {
-      if (Object.keys(changes).some((key) => key === deletionNoticeKey(accountKey) || key === accountKey || key === accountKey.replace(/^workspaces/, 'lazyRestoreEntries') || key === accountKey.replace(/^workspaces/, `windowBinding:${windowIdRef.current}`) || key === accountKey.replace(/^workspaces/, `windowBindingSuppressed:${windowIdRef.current}`))) {
-        void refresh(windowIdRef.current ?? undefined).catch(handleRefreshError);
+    let running = false, requested = false, disposed = false;
+    const schedule = async () => {
+      requested = true;
+      if (running) {
+        refreshRevision.current++;
+        return;
       }
+      running = true;
+      while (requested && !disposed) {
+        requested = false;
+        await refresh(initial.windowId);
+      }
+      running = false;
+    };
+    const stop = watchPopupTabs(id => { if (id === initial.windowId) void schedule(); });
+    const keys = [accountKey, deletionNoticeKey(accountKey), ...['lazyRestoreEntries', 'deleteTombstones',
+      `windowBinding:${initial.windowId}`, `windowBindingSuppressed:${initial.windowId}`].map(key => accountKey.replace(/^workspaces/, key))];
+    const storageChanged = (changes: Record<string, unknown>) => {
+      if (keys.some(key => key in changes)) void schedule();
     };
     browser.storage.onChanged.addListener(storageChanged);
-    browser.tabs.onCreated.addListener(onCreated);
-    browser.tabs.onRemoved.addListener(onRemoved);
-    browser.tabs.onUpdated.addListener(onUpdated);
-    browser.tabs.onMoved.addListener(onMoved);
-    browser.tabs.onAttached?.addListener(onAttached);
-    browser.tabs.onDetached?.addListener(onDetached);
+    if (preview) void schedule();
     return () => {
+      disposed = true;
+      refreshRevision.current++;
+      stop();
       browser.storage.onChanged.removeListener(storageChanged);
-      browser.tabs.onCreated.removeListener(onCreated);
-      browser.tabs.onRemoved.removeListener(onRemoved);
-      browser.tabs.onUpdated.removeListener(onUpdated);
-      browser.tabs.onMoved.removeListener(onMoved);
-      browser.tabs.onAttached?.removeListener(onAttached);
-      browser.tabs.onDetached?.removeListener(onDetached);
     };
-  }, [accountKey, handleRefreshError, refresh]);
-
-  React.useEffect(() => () => { refreshRevision.current++; }, []);
+  }, [accountKey, initial.windowId, preview, refresh]);
 
   React.useEffect(() => {
     if (editingName) renameInputRef.current?.select();
@@ -448,7 +438,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
               />
             ) : (
               <div className="workspace-name-row">
-                <button className="workspace-name-button" onClick={startRename} aria-label={`重命名 ${name}`}>
+                <button className="workspace-name-button" onClick={startRename} disabled={refreshing || renaming} aria-label={`重命名 ${name}`}>
                   <span>{name}</span>
                   <PencilIcon />
                 </button>
@@ -497,6 +487,7 @@ export function PopupRoot() {
   const [setupError, setSetupError] = React.useState('');
   const [snapshot, setSnapshot] = React.useState<{ key: string; value: PopupSnapshot }>();
   const [attempt, setAttempt] = React.useState(0);
+  const [restoring, setRestoring] = React.useState(false);
   const windowRead = React.useRef<Promise<Browser.windows.Window> | null>(null);
   const windowRevision = React.useRef(0);
   const scopedKey = React.useRef('');
@@ -504,26 +495,20 @@ export function PopupRoot() {
   React.useEffect(() => {
     // Browser metadata is independent of identity; no workspace data is read here.
     windowRead.current = readPopupWindow();
-    void windowRead.current.catch(() => {});
+    void windowRead.current.then(current => { currentWindowId.current = current.id; }, () => {});
     const invalidate = () => { windowRevision.current++; windowRead.current = null; };
     const storageChanged = (changes: Record<string, unknown>) => {
       const scope = scopedKey.current;
+      if (currentWindowId.current != null && restoreKey(currentWindowId.current) in changes) {
+        invalidate();
+        setAttempt(value => value + 1);
+      }
       if (scope && Object.keys(changes).some((key) => [scope, scope.replace(/^workspaces/, 'deleteTombstones'), scope.replace(/^workspaces/, 'lazyRestoreEntries'), scope.replace(/^workspaces/, `windowBinding:${currentWindowId.current}`), scope.replace(/^workspaces/, `windowBindingSuppressed:${currentWindowId.current}`)].includes(key))) invalidate();
     };
-    browser.tabs.onCreated.addListener(invalidate);
-    browser.tabs.onRemoved.addListener(invalidate);
-    browser.tabs.onUpdated.addListener(invalidate);
-    browser.tabs.onMoved.addListener(invalidate);
-    browser.tabs.onAttached?.addListener(invalidate);
-    browser.tabs.onDetached?.addListener(invalidate);
+    const stop = watchPopupTabs(id => { if (currentWindowId.current == null || id === currentWindowId.current) invalidate(); });
     browser.storage.onChanged.addListener(storageChanged);
     return () => {
-      browser.tabs.onCreated.removeListener(invalidate);
-      browser.tabs.onRemoved.removeListener(invalidate);
-      browser.tabs.onUpdated.removeListener(invalidate);
-      browser.tabs.onMoved.removeListener(invalidate);
-      browser.tabs.onAttached?.removeListener(invalidate);
-      browser.tabs.onDetached?.removeListener(invalidate);
+      stop();
       browser.storage.onChanged.removeListener(storageChanged);
     };
   }, []);
@@ -535,6 +520,7 @@ export function PopupRoot() {
     let active = true;
     setSnapshot(undefined);
     setSetupError('');
+    setRestoring(false);
     if (key) {
       void (async () => {
         for (let retry = 0; active && retry < 3; retry++) {
@@ -543,7 +529,11 @@ export function PopupRoot() {
           windowRead.current = null;
           const current = await read;
           currentWindowId.current = current.id;
-          const value = await loadPopupWindow(key, current);
+          if (current.id != null && (await browser.storage.session.get(restoreKey(current.id)))[restoreKey(current.id)]) {
+            if (active) setRestoring(true);
+            return;
+          }
+          const value = await loadPopupWindow(key, current, true);
           if (!active) return;
           if (revision !== windowRevision.current) continue;
           setSnapshot({ key, value });
@@ -555,7 +545,7 @@ export function PopupRoot() {
     return () => { active = false; };
   }, [key, attempt]);
   React.useLayoutEffect(() => { markPopupCommit(Boolean(key && snapshot?.key === key && !checking)); });
-  if (!access || (key && snapshot?.key !== key)) return <PopupPreparing error={setupError || message} onRetry={() => void refresh().then(() => setAttempt((value) => value + 1))} />;
+  if (!access || (key && snapshot?.key !== key)) return <PopupPreparing restoring={restoring} error={setupError || message} onRetry={() => void refresh().then(() => setAttempt((value) => value + 1))} />;
   if (!config || !userId) return <main className="popup-shell">
     <header className="popup-header"><Logo /></header>
     <section className="popup-content popup-setup">

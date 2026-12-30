@@ -20,12 +20,13 @@ const ambiguousLogged = new Set<string>();
 const updatedLogged = new Set<string>();
 const refreshes = new Map<string, { requested: boolean; task: Promise<boolean> }>();
 const restoringWindows = new Set<number>();
+export const isRestoringWindow = (windowId: number) => restoringWindows.has(windowId);
 
-export function deferWindowAssociation(windowId: number): () => Promise<boolean> {
+export function deferWindowAssociation(windowId: number) {
   restoringWindows.add(windowId);
-  return async () => {
+  return async (refresh = true) => {
     restoringWindows.delete(windowId);
-    return refreshBoundWindowAssociation(windowId);
+    return refresh && refreshBoundWindowAssociation(windowId);
   };
 }
 
@@ -144,10 +145,11 @@ export async function captureWindowAssociation(
   const scope = requestedKey ?? await accountStorageKey('workspaces');
   const rawTabs = knownTabs ?? (await browser.windows.get(windowId, { populate: true })).tabs ?? [];
   if ((!restored && await isStartupLazyReconciliationActive()) || await hasMissingLazyTabs(workspaceId, windowId)) return;
-  const tabs = await resolveLogicalTabs([...rawTabs].sort((a, b) => a.index - b.index));
+  const lazyKey = scope.replace(/^workspaces/, 'lazyRestoreEntries');
+  const tabs = await resolveLogicalTabs([...rawTabs].sort((a, b) => a.index - b.index), lazyKey);
   if (!tabs.length || scope !== await accountStorageKey('workspaces')) return;
   const saved = snapshot(tabs);
-  const entries = await lazyRestoreRepository.list();
+  const entries = await lazyRestoreRepository.list(lazyKey);
   [...rawTabs].sort((a, b) => a.index - b.index).forEach((tab, index) => {
     const id = lazyIdFromTab(tab) ?? entries.find(entry => 'id' in tab && entry.tabId === tab.id
       && entry.workspaceId === workspaceId && entry.originalUrl === saved.tabs[index]!.url)?.id;
@@ -178,7 +180,7 @@ export async function refreshBoundWindowAssociation(windowId: number): Promise<b
     while (state.requested) {
       state.requested = false;
       if (scope !== await accountStorageKey('workspaces')) break;
-      const workspaceId = await bindingRepository.get(windowId);
+      const workspaceId = await bindingRepository.get(windowId, scope);
       if (!workspaceId) continue;
       await captureWindowAssociation(windowId, workspaceId, undefined, scope);
       captured = true;
@@ -200,13 +202,14 @@ export async function bindWindow(
   await captureWindowAssociation(windowId, workspaceId, knownTabs, scope).catch(() => undefined);
 }
 
-async function liveWindows(): Promise<LiveWindow[]> {
+async function liveWindows(scope: string): Promise<LiveWindow[]> {
   const windows = await browser.windows.getAll({ populate: true });
+  const lazyKey = scope.replace(/^workspaces/, 'lazyRestoreEntries');
   const live: LiveWindow[] = [];
   for (const window of windows) {
     if (window.id == null || restoringWindows.has(window.id)) continue;
     try {
-      const tabs = await resolveLogicalTabs([...(window.tabs ?? [])].sort((a, b) => a.index - b.index));
+      const tabs = await resolveLogicalTabs([...(window.tabs ?? [])].sort((a, b) => a.index - b.index), lazyKey);
       if (tabs.length) live.push({ windowId: window.id, tabs, lazyIds: (window.tabs ?? []).flatMap(tab => {
         const id = lazyIdFromTab(tab);
         return id ? [id] : [];
@@ -221,17 +224,17 @@ async function liveWindows(): Promise<LiveWindow[]> {
 async function restore(scope: string): Promise<number> {
   const [associations, windows, workspaces] = await Promise.all([
     windowAssociationRepository.list(),
-    liveWindows(),
-    workspaceRepository.list(),
+    liveWindows(scope),
+    workspaceRepository.list(scope),
   ]);
   if (scope !== await accountStorageKey('workspaces')) return 0;
   const knownWorkspaceIds = new Set(workspaces.map((record) => record.content.id));
   const claimedWorkspaces = new Set<string>();
   const availableWindows: LiveWindow[] = [];
   for (const window of windows) {
-    const binding = await bindingRepository.get(window.windowId);
+    const binding = await bindingRepository.get(window.windowId, scope);
     if (binding) claimedWorkspaces.add(binding);
-    else if (!await bindingRepository.isSuppressed(window.windowId)) availableWindows.push(window);
+    else if (!await bindingRepository.isSuppressed(window.windowId, scope)) availableWindows.push(window);
   }
 
   const candidates = associations
@@ -376,10 +379,11 @@ export async function recoverMissingLazyTabs(): Promise<number> {
 }
 
 export async function maintainWindowAssociations(): Promise<number> {
-  const windows = await liveWindows();
+  const scope = await accountStorageKey('workspaces');
+  const windows = await liveWindows(scope);
   await Promise.all(windows.map(async (window) => {
-    const workspaceId = await bindingRepository.get(window.windowId);
-    if (workspaceId) await captureWindowAssociation(window.windowId, workspaceId, window.tabs);
+    const workspaceId = await bindingRepository.get(window.windowId, scope);
+    if (workspaceId) await captureWindowAssociation(window.windowId, workspaceId, window.tabs, scope);
   }));
   return restorePersistentWindowAssociations();
 }

@@ -87,6 +87,23 @@ export const lazyRestoreRepository = {
     }, requestedKey);
   },
 
+  async bindCreatedTabs(batch: Map<string, number>, windowId: number, requestedKey: string) {
+    if (!batch.size) return;
+    await mutate(async storageKey => {
+      const entries = await readMap(storageKey);
+      let changed = false;
+      for (const [id, tabId] of batch) {
+        const entry = entries[id];
+        // A close, activation or move may have won the race with this batch.
+        if (!entry || entry.tabId != null) continue;
+        entry.tabId = tabId;
+        entry.windowId = windowId;
+        changed = true;
+      }
+      if (changed) await writeMap(entries, storageKey);
+    }, requestedKey);
+  },
+
   async bindTab(id: string, tabId: number, windowId?: number, requestedKey?: string, onlyIfUnclaimed = false): Promise<LazyRestoreEntry | null> {
     return mutate(async storageKey => {
       const entries = await readMap(storageKey);

@@ -71,6 +71,18 @@ it.each([0, 50])('profiles cold SDK startup with %i lazy tabs using cloned in-me
   stopRefresh = () => getSupabaseClient().then((client) => client?.auth.stopAutoRefresh());
 });
 
+it('previews a verified cached binding without waiting for a native workspace read, then checks it on refresh', async () => {
+  const { browser } = await import('wxt/browser');
+  const { loadPopupWindow, readPopupWindow } = await import('./startup');
+  const current = await readPopupWindow();
+  const snapshot = await loadPopupWindow(scope, current, true);
+  expect(snapshot.resolution).toMatchObject({ preview: true, record: { content: { name: 'Private fixture' } } });
+  const reads = () => vi.mocked(browser.runtime.sendNativeMessage).mock.calls.filter(([, message]) => 'type' in message && message.type === 'workspace_read');
+  expect(reads()).toHaveLength(0);
+  await loadPopupWindow(scope, current);
+  expect(reads()).toHaveLength(1);
+});
+
 it('rejects prepared private data when Native identity changes during the scoped lazy read', async () => {
   const { authService } = await import('@/lib/supabase/authService');
   const { getSupabaseClient } = await import('@/lib/supabase/client');
@@ -87,7 +99,7 @@ it('rejects prepared private data when Native identity changes during the scoped
     fixture.nativeReply = { ...fixture.nativeReply, session: { user: { id: 'other-user' } } };
     return entries;
   });
-  await expect(loadPopupWindow(scope, await readPopupWindow())).rejects.toThrow('账号已变化');
+  await expect(loadPopupWindow(scope, await readPopupWindow(), true)).rejects.toThrow('账号已变化');
 });
 
 it('resolves a deleted workspace with a stale session binding without network or private diagnostics', async () => {

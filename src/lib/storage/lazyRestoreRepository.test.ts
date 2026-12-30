@@ -55,9 +55,11 @@ describe('lazyRestoreRepository', () => {
     expect(browserMock.storage.local.get).toHaveBeenCalledExactlyOnceWith('lazyRestoreEntries');
     expect(browserMock.storage.local.set).toHaveBeenCalledOnce();
     expect(Object.keys(storage.values.lazyRestoreEntries as object)).toHaveLength(35);
-    for (let i = 0; i < 34; i++) await lazyRestoreRepository.bindTab(`lazy-${i}`, i + 100, 20, 'lazyRestoreEntries', true);
-    expect(browserMock.storage.local.set).toHaveBeenCalledTimes(35);
-    expect(browserMock.storage.local.get).toHaveBeenCalledTimes(35);
+    const batch = new Map(Array.from({ length: 34 }, (_, i) => [`lazy-${i}`, i + 100] as const));
+    await lazyRestoreRepository.bindCreatedTabs(batch, 20, 'lazyRestoreEntries');
+    expect(browserMock.storage.local.set).toHaveBeenCalledTimes(2);
+    expect(browserMock.storage.local.get).toHaveBeenCalledTimes(2);
+    expect(await lazyRestoreRepository.get('lazy-33', 'lazyRestoreEntries')).toMatchObject({ tabId: 133, windowId: 20 });
   });
 
   it('shares only in-flight reads and never returns a completed or pre-mutation snapshot', async () => {
@@ -104,6 +106,7 @@ describe('lazyRestoreRepository', () => {
     await expect(lazyRestoreRepository.bindTab('a', 10, 20, 'lazyRestoreEntries', true)).resolves.toBeNull();
     await lazyRestoreRepository.bindTab('b', 11, 30, 'lazyRestoreEntries');
     await lazyRestoreRepository.bindTab('b', 11, 20, 'lazyRestoreEntries', true);
+    await lazyRestoreRepository.bindCreatedTabs(new Map([['a', 10], ['b', 11]]), 20, 'lazyRestoreEntries');
     expect(await lazyRestoreRepository.get('b')).toEqual(expect.objectContaining({ windowId: 30 }));
     expect(await lazyRestoreRepository.get('a')).toBeNull();
   });

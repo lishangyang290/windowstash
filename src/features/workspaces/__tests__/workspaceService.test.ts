@@ -1,5 +1,11 @@
 const accountKey = vi.hoisted(() => vi.fn(async (key: string) => key));
-vi.mock('@/lib/storage/accountScope', () => ({ accountStorageKey: accountKey, requireDataAccount: async () => ({ storageKey: await accountKey('workspaces') }), withDataAccount: async (account: { storageKey: string }, task: () => Promise<unknown>) => { if (account.storageKey !== await accountKey('workspaces')) throw new Error('账号已变化'); return task(); } }));
+vi.mock('@/lib/storage/accountScope', () => {
+  const checked = async (account: { storageKey: string }, task: () => Promise<unknown>) => {
+    if (account.storageKey !== await accountKey('workspaces')) throw new Error('账号已变化');
+    return task();
+  };
+  return { accountStorageKey: accountKey, requireDataAccount: async () => ({ storageKey: await accountKey('workspaces') }), withDataAccount: checked, continueWindowRestore: checked };
+});
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const browserMock = vi.hoisted(() => ({
@@ -7,7 +13,9 @@ const browserMock = vi.hoisted(() => ({
   windows: { get: vi.fn(), getAll: vi.fn(), remove: vi.fn(), create: vi.fn(), update: vi.fn() },
   tabs: { create: vi.fn(), get: vi.fn(), remove: vi.fn(), update: vi.fn() },
   runtime: { sendMessage: vi.fn().mockResolvedValue(undefined), getURL: vi.fn((path: string) => `chrome-extension://test${path}`) },
-  storage: { local: { get: vi.fn(async () => ({})) } },
+  storage: { local: { get: vi.fn(async () => ({})) }, session: {
+    get: vi.fn(async () => ({})), set: vi.fn(async () => {}), remove: vi.fn(async () => {}),
+  } },
 }));
 const bindingMock = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), suppress: vi.fn(), suppressWorkspace: vi.fn(), isSuppressed: vi.fn(), remove: vi.fn() }));
 const logMock = vi.hoisted(() => ({ add: vi.fn() }));
@@ -19,7 +27,7 @@ const nativeReadMock = vi.hoisted(() => vi.fn(async () => null as WorkspaceLocal
 vi.mock('@/lib/companion/workspaces', () => ({ publishNativeWorkspaces: nativeMock, getNativeWorkspace: nativeReadMock, libraryStateKey: (scope: string) => `library:${scope}`, NativeWorkspaceDeletedError: class extends Error {} }));
 vi.mock('@/lib/sync/nativeWatch', () => ({ pullNativeLibrary: vi.fn(async () => {}) }));
 const lazyMock = vi.hoisted(() => ({
-  putMany: vi.fn(), bindTab: vi.fn(),
+  putMany: vi.fn(), bindCreatedTabs: vi.fn(),
   list: vi.fn(), get: vi.fn(), put: vi.fn(), remove: vi.fn(), removeByTabId: vi.fn(), removeByWindowId: vi.fn(), removeMany: vi.fn(),
 }));
 
@@ -161,7 +169,7 @@ describe('workspaceService', () => {
     lazyMock.list.mockResolvedValue([]);
     lazyMock.put.mockResolvedValue(undefined);
     lazyMock.putMany.mockResolvedValue(undefined);
-    lazyMock.bindTab.mockResolvedValue(null);
+    lazyMock.bindCreatedTabs.mockResolvedValue(undefined);
     lazyMock.remove.mockResolvedValue(undefined);
     lazyMock.removeByWindowId.mockResolvedValue(undefined);
     lazyMock.removeMany.mockResolvedValue(undefined);
@@ -289,20 +297,17 @@ describe('workspaceService', () => {
   it('restores ordered tabs, pinned state and active tab into a new window', async () => {
     workspaceMock.get.mockResolvedValue(localRecord);
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
-    browserMock.tabs.create
-      .mockResolvedValueOnce({ id: 901 })
-      .mockResolvedValueOnce({ id: 902 });
+    browserMock.tabs.create.mockResolvedValue({ id: 901 });
     browserMock.tabs.remove.mockResolvedValue(undefined);
     browserMock.tabs.update.mockResolvedValue(undefined);
 
     await restoreWorkspace('workspace-1');
 
     expect(browserMock.tabs.create.mock.calls.map(([input]) => input)).toEqual([
-      { windowId: 99, url: expect.stringMatching(/^data:text\/html/), active: false, pinned: true },
-      { windowId: 99, url: 'https://b.example', active: false, pinned: false },
+      { windowId: 99, url: expect.stringMatching(/^data:text\/html/), active: false, pinned: true, index: 0 },
     ]);
-    expect(browserMock.tabs.remove).toHaveBeenCalledWith(900);
-    expect(browserMock.tabs.update).toHaveBeenCalledWith(902, { active: true });
+    expect(browserMock.tabs.remove).not.toHaveBeenCalled();
+    expect(browserMock.tabs.update).toHaveBeenCalledExactlyOnceWith(900, { url: 'https://b.example', pinned: false });
     expect(bindingMock.set).toHaveBeenCalledWith(99, 'workspace-1');
   });
 
@@ -356,13 +361,15 @@ describe('workspaceService', () => {
     await restoreWorkspace(record.content.id);
 
     const urls = browserMock.tabs.create.mock.calls.map(([input]) => input.url as string);
-    expect(urls[4]).toBe('https://example.com/4');
+    expect(browserMock.tabs.update).toHaveBeenCalledExactlyOnceWith(900, { url: 'https://example.com/4', pinned: false });
+    expect(browserMock.tabs.create.mock.calls.map(([input]) => input.index)).toEqual([0, 1, 2, 3, 5, 6, 7, 8, 9]);
     expect(urls.filter((url) => url.startsWith('data:text/html;'))).toHaveLength(9);
     expect(lazyMock.putMany).toHaveBeenCalledOnce();
     expect(lazyMock.putMany.mock.calls[0]![0]).toHaveLength(9);
-    expect(lazyMock.bindTab).toHaveBeenCalledTimes(9);
+    expect(lazyMock.bindCreatedTabs).toHaveBeenCalledOnce();
+    expect(lazyMock.bindCreatedTabs.mock.calls[0]![0].size).toBe(9);
     expect(lazyMock.put).not.toHaveBeenCalled();
-    expect(browserMock.tabs.update).toHaveBeenCalledWith(expect.any(Number), { active: true });
+    expect(browserMock.tabs.update.mock.invocationCallOrder[0]).toBeLessThan(lazyMock.putMany.mock.invocationCallOrder[0]!);
   });
 
   it('keeps title, favicon, position and pinned state in each lazy registry entry', async () => {
@@ -370,7 +377,7 @@ describe('workspaceService', () => {
     record.content.tabs[0]!.pinned = true;
     workspaceMock.get.mockResolvedValue(record);
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
-    browserMock.tabs.create.mockResolvedValueOnce({ id: 901 }).mockResolvedValueOnce({ id: 902 });
+    browserMock.tabs.create.mockResolvedValue({ id: 901 });
 
     await restoreWorkspace(record.content.id);
 
@@ -402,16 +409,16 @@ describe('workspaceService', () => {
     expect(batch.map((e: { originalUrl: string }) => e.originalUrl)).toEqual(record.content.tabs.slice(0, 3).map(tab => tab.url));
     release();
     await restoring;
-    expect(browserMock.tabs.create).toHaveBeenCalledTimes(4);
+    expect(browserMock.tabs.create).toHaveBeenCalledTimes(3);
   });
 
   it('does not duplicate a created placeholder or delete its original URL after an ID write failure', async () => {
     workspaceMock.get.mockResolvedValue(recordWithTabs(2, 1));
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
     browserMock.tabs.create.mockResolvedValue({ id: 901 });
-    lazyMock.bindTab.mockRejectedValueOnce(new Error('metadata write failed'));
+    lazyMock.bindCreatedTabs.mockRejectedValueOnce(new Error('metadata write failed'));
     await restoreWorkspace('workspace-1');
-    expect(browserMock.tabs.create).toHaveBeenCalledTimes(2);
+    expect(browserMock.tabs.create).toHaveBeenCalledTimes(1);
     expect(lazyMock.remove).not.toHaveBeenCalled();
     expect(lazyMock.putMany.mock.calls[0]![0][0].originalUrl).toBe('https://example.com/0');
   });
@@ -423,7 +430,8 @@ describe('workspaceService', () => {
     await restoreWorkspace('workspace-1');
     const batch = lazyMock.putMany.mock.calls[0]![0];
     expect(lazyMock.remove).toHaveBeenCalledExactlyOnceWith(batch[0].id, 'lazyRestoreEntries');
-    expect(browserMock.tabs.create).toHaveBeenCalledTimes(4);
+    expect(browserMock.tabs.create).toHaveBeenCalledTimes(3);
+    expect([...lazyMock.bindCreatedTabs.mock.calls[0]![0].keys()]).toEqual([batch[1].id]);
     expect(browserMock.tabs.create.mock.calls[1]![0].url).toBe('https://example.com/0');
     expect(browserMock.tabs.create.mock.calls[2]![0].url).toMatch(/^data:text\/html/);
   });
@@ -456,18 +464,46 @@ describe('workspaceService', () => {
     expect(browserMock.tabs.create).toHaveBeenNthCalledWith(1, expect.objectContaining({ url: 'https://example.com/0' }));
   });
 
-  it('restores fifty tabs while loading only active and fallback tabs directly', async () => {
-    const record = recordWithTabs(50, 17);
+  // Keep 50 ms independent of the implementation so changing the constant fails this test.
+  it.each([5, 50, 100])('preserves the approved 50 ms gap after each creation for %i tabs, even after a stall', async count => {
+    const active = Math.min(17, count - 1);
+    const record = recordWithTabs(count, active);
     delete record.content.tabs[3]!.favIconUrl;
     workspaceMock.get.mockResolvedValue(record);
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
-    browserMock.tabs.create.mockResolvedValue({ id: 901 });
+    const starts: number[] = [];
+    browserMock.tabs.create.mockImplementation(async ({ index }) => {
+      starts.push(Date.now());
+      if (index === 1) await new Promise(resolve => setTimeout(resolve, 300));
+      return { id: 901 + index };
+    });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    browserMock.storage.session.set.mockResolvedValueOnce(undefined).mockImplementationOnce(() => pending);
 
-    await restoreWorkspace(record.content.id);
+    vi.useFakeTimers({ now: 0 });
+    const restoring = restoreWorkspace(record.content.id);
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(browserMock.tabs.update).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(49);
+      expect(starts).toEqual([]);
+      await vi.advanceTimersByTimeAsync(count * 50 + 300);
+      expect(starts).toEqual(Array.from({ length: count - 1 }, (_, i) => (i + 1) * 50 + (i >= 2 ? 300 : 0)));
+      expect(lazyMock.bindCreatedTabs).not.toHaveBeenCalled();
+    } finally {
+      release();
+      vi.useRealTimers();
+    }
+    await restoring;
 
     const urls = browserMock.tabs.create.mock.calls.map(([input]) => input.url as string);
-    expect(urls.filter((url) => url.startsWith('https://'))).toEqual(['https://example.com/17']);
-    expect(urls.filter((url) => url.startsWith('data:text/html;'))).toHaveLength(49);
+    expect(browserMock.tabs.update).toHaveBeenCalledExactlyOnceWith(900, { url: `https://example.com/${active}`, pinned: false });
+    expect(urls.filter((url) => url.startsWith('https://'))).toEqual([]);
+    expect(urls.filter((url) => url.startsWith('data:text/html;'))).toHaveLength(count - 1);
+    expect(lazyMock.bindCreatedTabs).toHaveBeenCalledOnce();
+    expect(lazyMock.bindCreatedTabs.mock.calls[0]![0].size).toBe(count - 1);
+    expect(browserMock.storage.session.remove).toHaveBeenCalledWith('windowRestoring:99');
   });
 
   it('saves a lazy tab as its original page rather than the placeholder URL', async () => {
@@ -692,6 +728,10 @@ describe('workspaceService', () => {
     await expect(resolveWorkspaceStateForWindow(99, [])).resolves.toEqual({
       status: 'resolved', workspaceId: record.content.id, record, source: 'binding',
     });
+    expect(browserMock.storage.session.set).toHaveBeenCalledWith({ 'windowRestoring:99': true });
+    browserMock.storage.session.get.mockResolvedValueOnce({ 'windowRestoring:99': true });
+    await expect(saveCurrentWindow({ windowId: 99, name: 'Partial', status: 'active', closeAfterSave: false })).rejects.toThrow('正在恢复标签页');
+    expect(workspaceMock.saveContent).not.toHaveBeenCalled();
     expect(workspaceMock.list).not.toHaveBeenCalled();
 
     releaseFirstTab({ id: 901 });
@@ -702,6 +742,7 @@ describe('workspaceService', () => {
     const record = recordWithTabs(1, 0);
     workspaceMock.get.mockResolvedValue(record);
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
+    browserMock.tabs.update.mockRejectedValueOnce(new Error('cannot navigate'));
     browserMock.tabs.create.mockRejectedValue(new Error('cannot create tab'));
 
     await expect(restoreWorkspace(record.content.id)).rejects.toThrow('Workspace 标签页恢复失败');
@@ -772,7 +813,7 @@ describe('workspaceService', () => {
     workspaceMock.put.mockRejectedValueOnce(new Error('metadata write failed'));
     bindingMock.get.mockImplementation(async (windowId: number) => windowId === 22 ? record.content.id : null);
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
-    browserMock.tabs.create.mockResolvedValueOnce({ id: 901 }).mockResolvedValueOnce({ id: 902 });
+    browserMock.tabs.create.mockResolvedValue({ id: 901 });
     browserMock.tabs.remove.mockResolvedValue(undefined);
     browserMock.tabs.update.mockResolvedValue(undefined);
     browserMock.windows.remove.mockResolvedValue(undefined);
@@ -879,6 +920,7 @@ describe('workspaceService', () => {
     workspaceMock.get.mockResolvedValue(localRecord);
     bindingMock.get.mockImplementation(async (windowId: number) => windowId === 22 ? 'workspace-1' : null);
     browserMock.windows.create.mockResolvedValue({ id: 99, tabs: [{ id: 900 }] });
+    browserMock.tabs.update.mockRejectedValueOnce(new Error('cannot navigate'));
     browserMock.tabs.create.mockRejectedValue(new Error('cannot create tab'));
     browserMock.windows.remove.mockResolvedValue(undefined);
 
@@ -984,10 +1026,10 @@ describe('workspaceService', () => {
 
   it('matches a restored window through lazy tabs using their original URLs', async () => {
     workspaceMock.get.mockResolvedValue(localRecord);
-    lazyMock.get.mockImplementation(async (id) => id === 'lazy-a' ? {
-      id, workspaceId: 'workspace-1', originalUrl: 'https://a.example', title: '第一页',
+    lazyMock.list.mockResolvedValue([{
+      id: 'lazy-a', workspaceId: 'workspace-1', originalUrl: 'https://a.example', title: '第一页',
       favIconUrl: 'https://a.example/favicon.ico', position: 0, pinned: true, createdAt: new Date().toISOString(),
-    } : null);
+    }]);
     browserMock.windows.getAll.mockResolvedValue([{ id: 35, tabs: [
       { url: 'chrome-extension://test/lazy-tab.html?id=lazy-a', index: 0, pinned: true },
       { url: 'https://b.example', index: 1, pinned: false },

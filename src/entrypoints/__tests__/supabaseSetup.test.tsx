@@ -781,12 +781,12 @@ it('uses each current Chrome window and account scope rather than a previous pop
   loggedIn();
   vi.mocked(browser.windows.getCurrent).mockResolvedValueOnce({ id: 10, tabs: [] } as never);
   await renderPopup();
-  expect(resolveWorkspaceStateForWindow).toHaveBeenLastCalledWith(10, [], 'workspaces:' + JSON.stringify([config.url, 'A']), true);
+  expect(resolveWorkspaceStateForWindow).toHaveBeenLastCalledWith(10, [], 'workspaces:' + JSON.stringify([config.url, 'A']), true, false);
   act(() => root.unmount());
   root = createRoot(container);
   vi.mocked(browser.windows.getCurrent).mockResolvedValueOnce({ id: 20, tabs: [] } as never);
   await renderPopup();
-  expect(resolveWorkspaceStateForWindow).toHaveBeenLastCalledWith(20, [], 'workspaces:' + JSON.stringify([config.url, 'A']), true);
+  expect(resolveWorkspaceStateForWindow).toHaveBeenLastCalledWith(20, [], 'workspaces:' + JSON.stringify([config.url, 'A']), true, false);
 });
 
 it('invalidates prefetched window metadata when tabs change while authentication is pending', async () => {
@@ -796,10 +796,66 @@ it('invalidates prefetched window metadata when tabs change while authentication
   await renderPopup();
   vi.mocked(browser.windows.getCurrent).mockResolvedValueOnce({ id: 30, tabs: [] } as never);
   const callbacks = vi.mocked(browser.tabs.onUpdated.addListener).mock.calls;
-  await act(async () => callbacks.forEach(([callback]) => callback(1, {}, { windowId: 30 } as never)));
+  await act(async () => callbacks.forEach(([callback]) => callback(1, { title: 'New page' }, { windowId: 1 } as never)));
   await act(async () => finish(session));
-  expect(resolveWorkspaceStateForWindow).toHaveBeenLastCalledWith(30, [], 'workspaces:' + JSON.stringify([config.url, 'A']), true);
+  expect(resolveWorkspaceStateForWindow).toHaveBeenLastCalledWith(30, [], 'workspaces:' + JSON.stringify([config.url, 'A']), true, false);
   expect(container.textContent).toContain('保存当前状态');
+});
+
+it('waits for the restore to finish before comparing tabs, then opens without a retry', async () => {
+  loggedIn();
+  storage.set('session:windowRestoring:1', true);
+  await renderPopup();
+  expect(container.textContent).toContain('正在恢复窗口标签页');
+  expect(button('保存当前状态').disabled).toBe(true);
+  expect(resolveWorkspaceStateForWindow).not.toHaveBeenCalled();
+  storage.delete('session:windowRestoring:1');
+  await act(async () => {
+    for (const [callback] of vi.mocked(browser.storage.onChanged.addListener).mock.calls) {
+      callback({ 'windowRestoring:1': { oldValue: true } }, 'session');
+    }
+  });
+  expect(resolveWorkspaceStateForWindow).toHaveBeenCalledOnce();
+  expect(button('保存当前状态').disabled).toBe(false);
+});
+
+it('keeps the cached view visible during native verification and enables saving on the fresh record', async () => {
+  loggedIn();
+  const record = {
+    content: { id: 'one', name: 'Cached', status: 'active' as const, tabs: [], activeTabIndex: 0, createdAt: '', updatedAt: '' },
+    sync: { syncStatus: 'synced' as const, lastSyncedAt: null, lastSyncedHash: null, lastSyncedCloudUpdatedAt: null, localExpiresAt: '', lastSyncError: null },
+  };
+  const resolved = { status: 'resolved' as const, workspaceId: 'one', record, source: 'binding' as const };
+  let finish!: (value: typeof resolved) => void;
+  vi.mocked(resolveWorkspaceStateForWindow).mockResolvedValueOnce({ ...resolved, preview: true })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await renderPopup();
+  const shell = container.querySelector('.popup-shell');
+  expect(container.textContent).toContain('Cached');
+  expect(button('保存当前状态').disabled).toBe(true);
+  await act(async () => finish({ ...resolved, record: { ...record, content: { ...record.content, name: 'Verified' } } }));
+  expect(container.querySelector('.popup-shell')).toBe(shell);
+  expect(container.textContent).toContain('Verified');
+  expect(button('保存当前状态').disabled).toBe(false);
+});
+
+it('ignores other windows and loading events during preparation and merges bursts after opening', async () => {
+  loggedIn();
+  const changes = vi.mocked(browser.tabs.onUpdated.addListener).mock.calls;
+  const notify = (id: number, change: { title?: string; status?: 'loading' }) =>
+    changes.forEach(([callback]) => callback(1, change, { windowId: id } as never));
+  vi.mocked(resolveWorkspaceStateForWindow).mockImplementationOnce(async () => {
+    notify(2, { title: 'Elsewhere' });
+    notify(1, { status: 'loading' });
+    return { status: 'unbound', workspaceId: null, record: null, source: null };
+  });
+  await renderPopup();
+  expect(resolveWorkspaceStateForWindow).toHaveBeenCalledOnce();
+  await act(async () => {
+    for (let i = 0; i < 20; i++) notify(1, { title: String(i) });
+  });
+  expect(browser.windows.get).toHaveBeenCalledTimes(2);
+  expect(button('保存当前状态').disabled).toBe(false);
 });
 
 it('never displays an old project snapshot when the project changes during authentication', async () => {

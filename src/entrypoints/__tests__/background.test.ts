@@ -69,6 +69,7 @@ vi.mock('@/features/workspaces/lazyRestore', () => ({
   resolveLazyTab: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('@/features/workspaces/windowAssociation', () => ({
+  isRestoringWindow: vi.fn(() => false),
   maintainWindowAssociations: vi.fn(),
   recoverMissingLazyTabs: vi.fn().mockResolvedValue(0),
   refreshBoundWindowAssociation: refreshAssociationMock,
@@ -153,6 +154,21 @@ describe('background messages', () => {
     const { recoverMissingLazyTabs } = await import('@/features/workspaces/windowAssociation');
     listeners.onAlarm?.({ name: 'windowstash-lazy-reconciliation' });
     await vi.waitFor(() => expect(vi.mocked(recoverMissingLazyTabs)).not.toHaveBeenCalled());
+  });
+
+  it('leaves inactive placeholders to the restore batch while still handling activation', async () => {
+    const { isRestoringWindow } = await import('@/features/workspaces/windowAssociation');
+    const lazy = await import('@/features/workspaces/lazyRestore');
+    vi.mocked(isRestoringWindow).mockImplementation(id => id === 11);
+    const tab = { windowId: 11, active: false, url: 'data:text/html;charset=utf-8,test' };
+    listeners.onCreated?.(tab);
+    listeners.onUpdated?.(42, { url: tab.url }, tab);
+    expect(lazy.hydrateStartupLazyTab).not.toHaveBeenCalled();
+    expect(lazy.claimLazyTabFromBrowserTab).not.toHaveBeenCalled();
+    expect(refreshAssociationMock).not.toHaveBeenCalled();
+    listeners.onUpdated?.(42, { status: 'complete' }, { ...tab, active: true });
+    expect(lazy.claimLazyTabFromBrowserTab).toHaveBeenCalledOnce();
+    vi.mocked(isRestoringWindow).mockReturnValue(false);
   });
 
   it('starts persistence directly for tab creation, removal and movement', () => {

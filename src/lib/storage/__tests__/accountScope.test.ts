@@ -4,7 +4,7 @@ vi.mock('wxt/browser', () => ({ browser: { storage: { local: {
   get: vi.fn(async (keys: string | string[] | null) => Object.fromEntries((keys === null ? [...storage.keys()] : Array.isArray(keys) ? keys : [keys]).map((key) => [key, storage.get(key)]))),
   set: vi.fn(async (values: Record<string, unknown>) => Object.entries(values).forEach(([key, value]) => storage.set(key, structuredClone(value)))),
 } } } }));
-import { selectDataAccount, accountStorageKey, initializeDataAccount } from '../accountScope';
+import { selectDataAccount, accountStorageKey, continueWindowRestore, initializeDataAccount, requireDataAccount } from '../accountScope';
 import { workspaceRepository } from '../workspaceRepository';
 import { tombstoneRepository } from '../tombstoneRepository';
 const content = { id: 'workspace-A', name: 'A pending', status: 'active' as const, tabs: [], activeTabIndex: 0, createdAt: '2026-01-01', updatedAt: '2026-01-01' };
@@ -15,6 +15,16 @@ async function activate(url: string, userId: string, migrate = false) {
   await selectDataAccount(url, userId, migrate);
 }
 describe('account storage isolation without data loss', () => {
+  it('stops a paced restore even if the user switches accounts and back between tabs', async () => {
+    await activate('https://project1', 'user-A');
+    const account = await requireDataAccount();
+    const create = vi.fn(async () => {});
+    await continueWindowRestore(account, create);
+    await activate('https://project1', 'user-B');
+    await activate('https://project1', 'user-A');
+    await expect(continueWindowRestore(account, create)).rejects.toThrow('账号已变化');
+    expect(create).toHaveBeenCalledOnce();
+  });
   it('preserves legacy data, pending changes and tombstones across account/project switches', async () => {
     await workspaceRepository.saveContent(content);
     await tombstoneRepository.add({ workspaceId: 'deleted-A', workspaceName: 'A', deletedAt: '2026-01-01' });

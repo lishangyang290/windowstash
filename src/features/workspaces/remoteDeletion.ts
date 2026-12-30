@@ -31,6 +31,7 @@ export async function acknowledgeDeletion(scope: string, windowId: number) {
   });
 }
 export async function captureDeletionWindow(scope: string, windowId: number) {
+  if (!(await browser.storage.session.get(windowKey(scope, windowId)))[windowKey(scope, windowId)]) return;
   const account = await requireDataAccount(scope);
   return withDataAccount(account, async () => {
   const notice = await readDeletionNotice(scope, windowId); if (!notice) return;

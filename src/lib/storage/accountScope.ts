@@ -39,6 +39,17 @@ export async function withDataAccount<T>(account: Awaited<ReturnType<typeof requ
     return task();
   });
 }
+// A restore authenticates before starting. Recheck its owner and revision under
+// the same lock between tabs, without holding the lock during animation delays.
+export function continueWindowRestore<T>(account: Awaited<ReturnType<typeof requireDataAccount>>, task: () => Promise<T>) {
+  return dataAccountLock(async () => {
+    const state = await browser.storage.local.get([OWNER, REVISION]);
+    if (`${STORAGE_KEYS.workspaces}:${state[OWNER]}` !== account.storageKey || state[REVISION] !== account.revision) {
+      throw new Error('账号已变化，请重新操作');
+    }
+    return task();
+  });
+}
 async function currentOwner(url: string): Promise<string | null> {
   let userId: string | undefined;
   if (await authLink()) {

@@ -1,5 +1,5 @@
-import { accountStorageKey, requireDataAccount, withDataAccount } from '@/lib/storage/accountScope';
-import { STORAGE_KEYS } from '@/lib/constants';
+import { accountStorageKey, continueWindowRestore, requireDataAccount, withDataAccount } from '@/lib/storage/accountScope';
+import { restoreKey, STORAGE_KEYS } from '@/lib/constants';
 import { browser } from 'wxt/browser';
 import { bindingRepository } from '@/lib/storage/bindingRepository';
 import { syncLogRepository } from '@/lib/storage/syncLogRepository';
@@ -18,6 +18,7 @@ import {
   createLazyEntry,
   lazyTabUrl,
   hasMissingLazyTabs,
+  rememberClaim,
   resolveLogicalTabs,
   resolveLazyStoredTab,
 } from './lazyRestore';
@@ -72,7 +73,7 @@ export async function getCurrentWindowSnapshot() {
 }
 
 export type WorkspaceWindowResolution =
-  | { status: 'resolved'; workspaceId: string; record: WorkspaceLocalRecord; source: 'binding' | 'matcher' }
+  | { status: 'resolved'; workspaceId: string; record: WorkspaceLocalRecord; source: 'binding' | 'matcher'; preview?: boolean }
   | { status: 'unavailable'; workspaceId: string; record: null; source: 'binding' }
   | { status: 'unresolved'; workspaceId: null; record: null; source: null }
   | { status: 'unbound'; workspaceId: null; record: null; source: null };
@@ -82,20 +83,28 @@ export async function resolveWorkspaceStateForWindow(
   tabs: MatchableTab[],
   requestedKey?: string,
   logicalTabsReady = false,
+  preview = false,
 ): Promise<WorkspaceWindowResolution> {
   const scope = requestedKey ?? await accountStorageKey('workspaces');
-  const resolution = await resolveScopedWorkspaceState(windowId, tabs, scope, logicalTabsReady);
+  const resolution = await resolveScopedWorkspaceState(windowId, tabs, scope, logicalTabsReady, preview);
   if (scope !== await accountStorageKey('workspaces')) throw new Error('账号已变化，请重新打开');
   return resolution;
 }
 
-async function resolveScopedWorkspaceState(windowId: number, tabs: MatchableTab[], scope: string, logicalTabsReady: boolean): Promise<WorkspaceWindowResolution> {
+async function resolveScopedWorkspaceState(windowId: number, tabs: MatchableTab[], scope: string, logicalTabsReady: boolean, preview: boolean): Promise<WorkspaceWindowResolution> {
   let boundId = await bindingRepository.get(windowId, scope);
   if (!boundId && !await bindingRepository.isSuppressed(windowId, scope)) {
     await restorePersistentWindowAssociations();
     boundId = await bindingRepository.get(windowId, scope);
   }
   if (boundId) {
+    if (preview) {
+      const [cached, deleted] = await Promise.all([
+        workspaceRepository.get(boundId, scope),
+        tombstoneRepository.has(boundId, scope.replace(/^workspaces/, STORAGE_KEYS.tombstones)),
+      ]);
+      if (cached && !deleted) return { status: 'resolved', workspaceId: boundId, record: cached, source: 'binding', preview: true };
+    }
     let bound = await getLocalWorkspace(boundId, scope);
     if (!bound) {
       if (await tombstoneRepository.has(boundId, scope.replace(/^workspaces/, STORAGE_KEYS.tombstones))) {
@@ -157,6 +166,8 @@ export async function saveCurrentWindow(input: {
   const account = await requireDataAccount(input.accountStorageKey);
   const storageKey = account.storageKey;
   const operation = syncTrace('operation.start', { trace: traceContext('manual'), scope: storageKey, action: input.closeAfterSave ? 'save-close' : 'save', source: 'src/features/workspaces/workspaceService.ts' });
+  const restoring = restoreKey(input.windowId);
+  if ((await browser.storage.session.get(restoring))[restoring]) throw new Error('窗口正在恢复标签页，请稍后再保存');
   const current = await browser.windows.get(input.windowId, { populate: true });
   if (current.id !== input.windowId) throw new Error('当前窗口已不存在');
   const tabs = [...(current.tabs ?? [])].sort((a, b) => a.index - b.index);
@@ -212,6 +223,10 @@ export async function saveCurrentWindow(input: {
   return content;
 }
 
+// 用户已确认的恢复节奏，未经用户明确要求不要改动。先显示活动页，
+// 每个标签创建完成后等 50ms 再开下一个，所有窗口大小一致，不分批、不追赶。
+const RESTORE_TAB_INTERVAL_MS = 50;
+
 interface RestoreWorkspaceOptions {
   focused?: boolean;
   cleanupOnFailure?: boolean;
@@ -232,44 +247,59 @@ export async function restoreWorkspace(
   if (!createdWindow || createdWindow.id == null) throw new Error('无法创建新的 Chrome 窗口');
   const initialTabId = createdWindow.tabs?.[0]?.id;
   const createdByPosition = new Map<number, number>();
-  const lazyEntryIds: string[] = [];
   const tabs = [...record.content.tabs].sort((a, b) => a.position - b.position);
+  const active = tabs.find(tab => tab.position === record.content.activeTabIndex) ?? tabs[0];
   const lazyKey = scope.replace(/^workspaces/, STORAGE_KEYS.lazyRestoreEntries);
-  const finishAssociation = deferWindowAssociation(createdWindow.id);
+  const windowId = createdWindow.id;
+  const restoring = restoreKey(windowId);
+  const lazyEntries = new Map(tabs.filter(tab => canLazyRestore(tab, active?.position ?? -1))
+    .map(tab => [tab.position, { ...createLazyEntry(workspaceId, tab), accountStorageKey: lazyKey, windowId }]));
+  const finishAssociation = deferWindowAssociation(windowId);
+  let transferPending = false;
 
   try {
-    await requireScope();
-    if (options.deferBinding) await bindingRepository.suppress(createdWindow.id, ...(scope === 'workspaces' ? [] : [scope]));
-    else await bindingRepository.set(createdWindow.id, workspaceId, ...(scope === 'workspaces' ? [] : [scope]));
-
+    await browser.storage.session.set({ [restoring]: true });
     await withDataAccount(account, async () => {
-      const lazyEntries = new Map(tabs.filter(tab => canLazyRestore(tab, record.content.activeTabIndex))
-        .map(tab => [tab.position, { ...createLazyEntry(workspaceId, tab), accountStorageKey: lazyKey, windowId: createdWindow.id }]));
+      if (options.deferBinding) await bindingRepository.suppress(windowId, ...(scope === 'workspaces' ? [] : [scope]));
+      else await bindingRepository.set(windowId, workspaceId, ...(scope === 'workspaces' ? [] : [scope]));
+
+      // Use the existing tab so finishing the restore cannot steal focus.
+      if (initialTabId != null && active) {
+        try {
+          await browser.tabs.update(initialTabId, { url: active.url, pinned: active.pinned });
+          createdByPosition.set(active.position, initialTabId);
+        } catch { /* Fall back to normal tab creation for URLs that cannot be updated in place. */ }
+      }
       try {
         await lazyRestoreRepository.putMany([...lazyEntries.values()], lazyKey);
-        lazyEntryIds.push(...[...lazyEntries.values()].map(entry => entry.id));
       } catch {
         lazyEntries.clear();
       }
-      for (const tab of tabs) {
+    });
+    const claims: Promise<void>[] = [];
+    const bindings = new Map<string, number>();
+    for (const tab of tabs) {
+      if (createdByPosition.has(tab.position)) continue;
+      // Pace from the previous completion so a slow tab never causes a catch-up burst.
+      if (createdByPosition.size) await new Promise(resolve => setTimeout(resolve, RESTORE_TAB_INTERVAL_MS));
+      await continueWindowRestore(account, async () => {
         try {
           let created;
           const entry = lazyEntries.get(tab.position);
+          const placement = { windowId, active: false, pinned: tab.pinned, index: tab.position };
           if (entry) {
             try {
-              created = await browser.tabs.create({ windowId: createdWindow.id, url: lazyTabUrl(entry.id, entry), active: false, pinned: tab.pinned });
+              created = await browser.tabs.create({ ...placement, url: lazyTabUrl(entry.id, entry) });
             } catch {
               await lazyRestoreRepository.remove(entry.id, lazyKey).catch(() => undefined);
-              const index = lazyEntryIds.indexOf(entry.id);
-              if (index >= 0) lazyEntryIds.splice(index, 1);
-              created = await browser.tabs.create({ windowId: createdWindow.id, url: tab.url, active: false, pinned: tab.pinned });
+              lazyEntries.delete(tab.position);
             }
-            // The original URL is already durable. A failed metadata update
-            // must not remove that record or create a second, fallback tab.
-            if (created.id != null) await lazyRestoreRepository.bindTab(entry.id, created.id, created.windowId ?? createdWindow.id, lazyKey, true).catch(() => undefined);
-          } else {
-            created = await browser.tabs.create({ windowId: createdWindow.id, url: tab.url, active: false, pinned: tab.pinned });
+            if (created?.id != null) {
+              bindings.set(entry.id, created.id);
+              claims.push(rememberClaim(created.id, entry.id, lazyKey).catch(() => undefined));
+            }
           }
+          created ??= await browser.tabs.create({ ...placement, url: tab.url });
           if (created.id != null) createdByPosition.set(tab.position, created.id);
         } catch (error) {
           await recordLog(
@@ -281,32 +311,38 @@ export async function restoreWorkspace(
             scope,
           ).catch(() => undefined);
         }
-      }
-    });
+      });
+    }
+    await Promise.all(claims);
+    await lazyRestoreRepository.bindCreatedTabs(bindings, windowId, lazyKey).catch(() => undefined);
 
     await requireScope();
     if (record.content.tabs.length > 0 && createdByPosition.size === 0) throw new Error('Workspace 标签页恢复失败');
-    const activeTabId = createdByPosition.get(record.content.activeTabIndex) ?? [...createdByPosition.values()][0];
-    if (activeTabId != null) await browser.tabs.update(activeTabId, { active: true });
-    if (initialTabId != null && createdByPosition.size > 0) await browser.tabs.remove(initialTabId).catch(() => undefined);
+    const activeTabId = createdByPosition.get(record.content.activeTabIndex) ?? createdByPosition.values().next().value;
+    if (activeTabId != null && activeTabId !== initialTabId) {
+      await browser.tabs.update(activeTabId, { active: true });
+      if (initialTabId != null) await browser.tabs.remove(initialTabId).catch(() => undefined);
+    }
     await workspaceRepository.put({
       ...record,
       sync: { ...record.sync, localExpiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString() },
     });
     if (!options.deferBinding && createdByPosition.size === tabs.length) {
-      await captureWindowAssociation(createdWindow.id, workspaceId, undefined, scope, true).catch(() => undefined);
+      await captureWindowAssociation(windowId, workspaceId, undefined, scope, true).catch(() => undefined);
     }
     await recordLog(workspaceId, record.content.name, 'restore', 'success', 'Workspace restored', scope);
-    return createdWindow.id;
+    transferPending = Boolean(options.deferBinding);
+    return windowId;
   } catch (error) {
     await bindingRepository.remove(createdWindow.id, ...(scope === 'workspaces' ? [] : [scope])).catch(() => undefined);
     if (options.cleanupOnFailure) {
-      await lazyRestoreRepository.removeMany(lazyEntryIds, ...(scope === 'workspaces' ? [] : [scope.replace(/^workspaces/, STORAGE_KEYS.lazyRestoreEntries)])).catch(() => undefined);
+      await lazyRestoreRepository.removeMany([...lazyEntries.values()].map(entry => entry.id), ...(scope === 'workspaces' ? [] : [lazyKey])).catch(() => undefined);
       await browser.windows.remove(createdWindow.id).catch(() => undefined);
     }
     throw error;
   } finally {
-    await finishAssociation().catch(() => undefined);
+    await finishAssociation(false);
+    if (!transferPending) await browser.storage.session.remove(restoring).catch(() => undefined);
   }
 }
 
@@ -324,7 +360,7 @@ async function restoreFromBoundWindow(
   scope: string,
 ): Promise<number> {
   if (scope !== await accountStorageKey(STORAGE_KEYS.workspaces)) throw new Error('账号已变化，请重新打开工作区');
-  if (await bindingRepository.get(sourceWindowId) !== workspaceId) throw new Error('当前窗口未绑定此工作区');
+  if (await bindingRepository.get(sourceWindowId, scope) !== workspaceId) throw new Error('当前窗口未绑定此工作区');
   let newWindowId: number;
   try {
     newWindowId = await restoreWorkspace(workspaceId, {
@@ -340,7 +376,7 @@ async function restoreFromBoundWindow(
   let transferStarted = false;
   try {
     if (scope !== await accountStorageKey(STORAGE_KEYS.workspaces)) throw new Error('账号已变化，请重新打开工作区');
-    if (await bindingRepository.get(sourceWindowId) !== workspaceId) throw new Error('当前窗口绑定已变更');
+    if (await bindingRepository.get(sourceWindowId, scope) !== workspaceId) throw new Error('当前窗口绑定已变更');
     transferStarted = true;
     await bindingRepository.suppress(sourceWindowId, ...(scope === 'workspaces' ? [] : [scope]));
     await bindingRepository.set(newWindowId, workspaceId, ...(scope === 'workspaces' ? [] : [scope]));
@@ -349,6 +385,8 @@ async function restoreFromBoundWindow(
     await cleanupReopenedWindow(newWindowId, scope);
     await browser.windows.update(sourceWindowId, { focused: true }).catch(() => undefined);
     throw error;
+  } finally {
+    await browser.storage.session.remove(restoreKey(newWindowId)).catch(() => undefined);
   }
 
   if (closeSource) {
@@ -443,12 +481,13 @@ async function runOpenOrFocusWorkspace(workspaceId: string, scope: string): Prom
 
   const windows = await browser.windows.getAll({ populate: true });
   await requireScope();
+  const lazyKey = scope.replace(/^workspaces/, STORAGE_KEYS.lazyRestoreEntries);
   const candidates: WindowCandidate[] = [];
   let unhealthyBoundWindowId: number | undefined;
   for (const window of windows) {
-    if (window.id != null && await bindingRepository.get(window.id) === workspaceId) {
+    if (window.id != null && await bindingRepository.get(window.id, scope) === workspaceId) {
       try {
-        await resolveLogicalTabs(window.tabs ?? []);
+        await resolveLogicalTabs(window.tabs ?? [], lazyKey);
       } catch {
         unhealthyBoundWindowId = window.id;
         continue;
@@ -465,7 +504,7 @@ async function runOpenOrFocusWorkspace(workspaceId: string, scope: string): Prom
     if (window.id == null || window.id === unhealthyBoundWindowId) continue;
     let resolvedTabs;
     try {
-      resolvedTabs = await resolveLogicalTabs(window.tabs ?? []);
+      resolvedTabs = await resolveLogicalTabs(window.tabs ?? [], lazyKey);
     } catch {
       candidates.push({ windowId: window.id, beforeTabs: window.tabs?.length ?? 0, afterTabs: 0, bindingMatched: false, score: null, eligible: false });
       continue;

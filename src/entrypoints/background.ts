@@ -8,7 +8,7 @@ import { authService } from '@/lib/supabase/authService';
 import { pullNativeLibrary, watchNativeLibrary } from '@/lib/sync/nativeWatch';
 import { captureDeletionWindow } from '@/features/workspaces/remoteDeletion';
 import { browser } from 'wxt/browser';
-import { CLEANUP_ALARM, LAZY_RECONCILIATION_ALARM, SYNC_ALARM, WINDOW_ASSOCIATION_ALARM } from '@/lib/constants';
+import { CLEANUP_ALARM, LAZY_RECONCILIATION_ALARM, RESTORE_PREFIX, SYNC_ALARM, WINDOW_ASSOCIATION_ALARM } from '@/lib/constants';
 import { syncEngine } from '@/lib/sync/syncEngine';
 import { PENDING_SYNC_ALARM, schedulePendingSync, syncPendingWorkspaces } from '@/lib/sync/pendingSync';
 import { bindingRepository } from '@/lib/storage/bindingRepository';
@@ -31,6 +31,7 @@ import {
   resolveLazyTab,
 } from '@/features/workspaces/lazyRestore';
 import {
+  isRestoringWindow,
   maintainWindowAssociations,
   refreshBoundWindowAssociation,
   restorePersistentWindowAssociations,
@@ -38,6 +39,11 @@ import {
 
 export default defineBackground(() => {
   initializeDiagnostics();
+  // Session storage survives a worker restart, but its outstanding restore tasks do not.
+  void browser.storage?.session.getKeys?.().then(keys => {
+    const stale = keys.filter(key => key.startsWith(RESTORE_PREFIX) && !isRestoringWindow(Number(key.slice(RESTORE_PREFIX.length))));
+    if (stale.length) return browser.storage.session.remove(stale);
+  }).catch(console.error);
   browser.commands.onCommand.addListener((command, tab) => {
     void handleQuickSaveCommand(command, tab).catch(console.error);
   });
@@ -60,6 +66,7 @@ export default defineBackground(() => {
   };
   const scheduleAssociationMaintenance = (delay = 1_000) => browser.alarms.create(WINDOW_ASSOCIATION_ALARM, { when: Date.now() + delay });
   const persistWindowChange = (windowId: number) => {
+    if (isRestoringWindow(windowId)) return;
     void accountStorageKey('workspaces').then(scope => captureDeletionWindow(scope, windowId)).catch(() => undefined);
     void refreshBoundWindowAssociation(windowId)
       .then((captured) => captured ? undefined : restorePersistentWindowAssociations())
@@ -101,6 +108,7 @@ export default defineBackground(() => {
   });
   browser.tabs.onActivated.addListener(({ tabId }) => void resolveLazyTab(tabId).catch(() => undefined));
   browser.tabs.onCreated.addListener((tab) => {
+    if (isRestoringWindow(tab.windowId) && !tab.active) return;
     void noteStartupLazyActivity();
     void hydrateStartupLazyTab(tab).catch(() => undefined);
     persistWindowChange(tab.windowId);
@@ -108,6 +116,7 @@ export default defineBackground(() => {
   browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.url !== undefined) void handleDataLazyAction(tabId, changeInfo.url).catch(console.error);
     if (changeInfo.status === 'loading') void clearQuickSaveSession(tabId).catch(console.error);
+    if (isRestoringWindow(tab.windowId) && !tab.active && (tab.pendingUrl || tab.url)?.startsWith(LAZY_DATA_PREFIX)) return;
     void noteStartupLazyActivity();
     void claimLazyTabFromBrowserTab(tab).then(async (claimed) => {
       if (claimed && tab.active && changeInfo.status === 'complete' && tab.url?.startsWith(LAZY_DATA_PREFIX)
