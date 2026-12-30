@@ -1,7 +1,7 @@
-import type { QuickSaveMessage, QuickSavePreview, QuickSaveReply } from './quickSaveProtocol';
-import { validateWorkspaceName } from './workspaceName';
-import { showSuccessToast } from '@/components/showSuccessToast';
-import { getTabDomain, getTabLocation, type TabChangeKind } from './tabDiff';
+import type { QuickSaveMessage, QuickSavePreview, QuickSaveReply } from '@/features/workspaces/quickSaveProtocol';
+import { validateWorkspaceName } from '@/features/workspaces/workspaceName';
+import { showSuccessToast } from './showSuccessToast';
+import { getTabDomain, getTabLocation, type TabChangeKind } from '@/features/workspaces/tabDiff';
 import styles from './quickSaveDialog.css?inline';
 
 interface DialogState { focus: () => void }

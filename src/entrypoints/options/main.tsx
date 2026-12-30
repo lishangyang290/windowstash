@@ -1,5 +1,5 @@
 import { initializeDiagnostics } from '@/lib/storage/diagnostics';
-import { registerQuickSavePage } from '@/features/workspaces/quickSavePage';
+import { registerQuickSavePage } from '@/components/quickSavePage';
 import { accountStorageKey, legacyDataSummary, selectDataAccount } from '@/lib/storage/accountScope';
 import { SupabaseConfigForm } from '@/components/SupabaseConfigForm';
 import { ShortcutSettings } from '@/components/ShortcutSettings';
@@ -18,7 +18,7 @@ import { deleteWorkspace, openWorkspaceTab, updateWorkspace } from '@/features/w
 import { syncEngine } from '@/lib/sync/syncEngine';
 import { workspaceRepository } from '@/lib/storage/workspaceRepository';
 import { authService } from '@/lib/supabase/authService';
-import { useVerifiedAccess } from '@/lib/supabase/useVerifiedAccess';
+import { useVerifiedAccess } from '@/hooks/useVerifiedAccess';
 import type { SupabaseConfig } from '@/lib/supabase/client';
 import { isValidEmail, PASSWORD_REQUIREMENTS, passwordChangeErrorMessage, passwordRequirementsMet, registrationErrorMessage, validatePasswordChange, validateRegistration } from '@/lib/supabase/passwordPolicy';
 import type { StoredTab, WorkspaceLocalRecord } from '@/types/workspace';

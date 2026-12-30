@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { showQuickSaveDialog } from './quickSaveDialog';
-import type { QuickSaveShowMessage } from './quickSaveProtocol';
+import type { QuickSaveShowMessage } from '@/features/workspaces/quickSaveProtocol';
 
 // Extension pages render their own UI; scripting injection is unnecessary here.
 export async function registerQuickSavePage() {

@@ -5,9 +5,5 @@ export interface WorkspaceSummary {
   updatedAt: string;
 }
 
-export interface SupabaseConfig {
-  url: string;
-  publishableKey: string;
-}
-
+export type { SupabaseConfig } from '../../shared/supabaseConfig';
 export type View = 'launcher' | 'settings';

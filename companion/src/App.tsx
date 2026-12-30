@@ -7,7 +7,7 @@ import { listen } from '@tauri-apps/api/event';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { accountOwner, cache, sortByRecent } from './lib/cache';
 import { chromeBridge } from './lib/chromeBridge';
-import { ChevronIcon, LogoMark, SearchIcon, WorkspaceIcon } from './lib/icons';
+import { ChevronIcon, LogoMark, SearchIcon, WorkspaceIcon } from './icons';
 import {
   CONNECTION_FAILED,
   getDevelopmentSupabaseConfig,

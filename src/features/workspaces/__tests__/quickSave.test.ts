@@ -17,7 +17,7 @@ vi.mock('wxt/browser', () => ({ browser: { windows: { get: mocks.getWindow }, sc
 vi.mock('@/lib/storage/accountScope', () => ({ requireDataAccount: mocks.account }));
 vi.mock('@/lib/storage/bindingRepository', () => ({ bindingRepository: { isSuppressed: mocks.suppressed } }));
 vi.mock('@/lib/storage/workspaceRepository', () => ({ workspaceRepository: { list: mocks.list } }));
-vi.mock('../remoteDeletion', () => ({ readDeletionNotice: mocks.notice }));
+vi.mock('@/lib/browser/remoteDeletion', () => ({ readDeletionNotice: mocks.notice }));
 vi.mock('../lazyRestore', () => ({ resolveLogicalTabs: mocks.logical }));
 vi.mock('../workspaceService', () => ({ resolveWorkspaceStateForWindow: mocks.resolve, saveCurrentWindow: mocks.save, focusWindowTab: mocks.focus, reopenSavedTab: mocks.reopen }));
 import { clearQuickSaveSession, handleQuickSaveCommand, handleQuickSaveMessage, isRestrictedQuickSavePage } from '../quickSave';

@@ -1,1 +1,1 @@
-export { workspaceHash as contentHash } from '../../shared/workspaceSync';
+export { workspaceHash as contentHash } from '../../shared/workspace';

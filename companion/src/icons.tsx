@@ -1,5 +1,5 @@
 import type { SVGProps } from 'react';
-import logo from '../../../public/icon-128.png';
+import logo from '../../public/icon-128.png';
 
 type IconProps = SVGProps<SVGSVGElement>;
 

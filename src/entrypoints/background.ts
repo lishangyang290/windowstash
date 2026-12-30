@@ -6,7 +6,7 @@ import { accountStorageKey } from '@/lib/storage/accountScope';
 import { isLibraryChange, libraryScope, publishNativeWorkspaces } from '@/lib/companion/workspaces';
 import { authService } from '@/lib/supabase/authService';
 import { pullNativeLibrary, watchNativeLibrary } from '@/lib/sync/nativeWatch';
-import { captureDeletionWindow } from '@/features/workspaces/remoteDeletion';
+import { captureDeletionWindow } from '@/lib/browser/remoteDeletion';
 import { browser } from 'wxt/browser';
 import { CLEANUP_ALARM, LAZY_RECONCILIATION_ALARM, RESTORE_PREFIX, SYNC_ALARM, WINDOW_ASSOCIATION_ALARM } from '@/lib/constants';
 import { syncEngine } from '@/lib/sync/syncEngine';

@@ -1,4 +1,5 @@
-export function WorkspaceActions({ action, phase, saveBlocked, reopenBlocked, reopenLabel, reopeningWorkspace, showReopen, onSave, onReopen, variant = 'all' }: {
+export function WorkspaceActions({ action, phase, saveBlocked, saveLabel = '保存当前状态', reopenBlocked, reopenLabel, reopeningWorkspace, showReopen, onSave, onReopen, variant = 'all' }: {
+  saveLabel?: string;
   variant?: 'all' | 'save' | 'reopen';
   action: 'save' | 'close' | null;
   phase: 'idle' | 'saving';
@@ -18,7 +19,7 @@ export function WorkspaceActions({ action, phase, saveBlocked, reopenBlocked, re
   return (
     <div className={variant === 'reopen' ? 'workspace-reopen' : 'popup-actions'}>
       {variant !== 'reopen' && <>
-        <button className="button button-primary" disabled={saveBlocked || busy} onClick={() => onSave(false)}>{label('save', '保存当前状态')}</button>
+        <button className="button button-primary" disabled={saveBlocked || busy} onClick={() => onSave(false)}>{label('save', saveLabel)}</button>
         <button className="button" disabled={saveBlocked || busy} onClick={() => onSave(true)}>{label('close', '保存并关闭窗口')}</button>
       </>}
       {showReopen && variant !== 'save' ? <button className="button button-quiet reopen-workspace" title={reopenLabel} aria-label={reopenLabel} disabled={reopenBlocked || busy} onClick={onReopen}>

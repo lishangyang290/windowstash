@@ -3,7 +3,7 @@ import { resolveWorkspaceStateForWindow } from '@/features/workspaces/workspaceS
 import { LazyTabResolutionError, resolveLogicalTabs } from '@/features/workspaces/lazyRestore';
 import type { CurrentTabSnapshot } from '@/features/workspaces/tabDiff';
 import { measurePopupStage } from '@/lib/popupPerformance';
-import { readDeletionNotice } from '@/features/workspaces/remoteDeletion';
+import { readDeletionNotice } from '@/lib/browser/remoteDeletion';
 import { bindingRepository } from '@/lib/storage/bindingRepository';
 import { authLink } from '@/lib/companion/auth';
 

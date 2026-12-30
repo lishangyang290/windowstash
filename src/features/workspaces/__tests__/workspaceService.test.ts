@@ -161,6 +161,7 @@ describe('workspaceService', () => {
     workspaceMock.put.mockResolvedValue(undefined);
     workspaceMock.list.mockResolvedValue([]);
     browserMock.runtime.sendMessage.mockResolvedValue(undefined);
+    browserMock.storage.local.get.mockResolvedValue({});
     browserMock.windows.getAll.mockResolvedValue([]);
     syncMock.syncAll.mockResolvedValue(undefined);
     nativeMock.mockResolvedValue(undefined);
@@ -181,6 +182,25 @@ describe('workspaceService', () => {
     await expect(saveCurrentWindow({ windowId: 22, name: 'Saved', status: 'active', closeAfterSave: false })).rejects.toThrow('恢复尚未完成');
     expect(workspaceMock.saveContent).not.toHaveBeenCalled();
     expect(bindingMock.set).not.toHaveBeenCalled();
+  });
+
+  it('saves a detached window separately when it overlaps an incomplete workspace snapshot', async () => {
+    const tabs = [{ index: 0, url: 'https://a.example' }];
+    browserMock.windows.get.mockResolvedValue({ id: 22, tabs });
+    browserMock.windows.getAll.mockResolvedValue([{ id: 22, tabs }]);
+    browserMock.storage.local.get.mockResolvedValue({
+      'persistentWindowAssociation:old': { associationId: 'old', workspaceId: 'workspace-1',
+        windowSnapshot: { tabs: [tabs[0], { url: 'https://b.example', lazyId: 'missing' }] } },
+    });
+    expect((await resolveWorkspaceStateForWindow(22, tabs)).status).toBe('unresolved');
+    const input = { windowId: 22, name: '新工作区', status: 'active', closeAfterSave: false, createOnly: true } as const;
+    const saved = await saveCurrentWindow(input);
+    expect(saved.id).not.toBe('workspace-1');
+    expect(saved.tabs.map(tab => tab.url)).toEqual(['https://a.example']);
+    expect(bindingMock.set).toHaveBeenCalledWith(22, saved.id);
+    bindingMock.get.mockResolvedValue('workspace-1');
+    await expect(saveCurrentWindow(input)).rejects.toThrow('窗口已关联工作区');
+    expect(workspaceMock.saveContent).toHaveBeenCalledOnce();
   });
 
   it('captures only the explicitly requested window and closes it after local persistence', async () => {

@@ -1,7 +1,6 @@
-import type { DiagnosticEvent, Finding } from './diagnostics';
+import type { DiagnosticEvent, Disposition, Finding, Outcome } from './diagnosticTypes';
+export type { Disposition, Outcome } from './diagnosticTypes';
 
-export type Disposition = 'actionable' | 'historical' | 'recovered' | 'routine';
-export type Outcome = 'succeeded' | 'recovered' | 'waiting' | 'failed' | 'unknown' | 'cancelled';
 interface Contract { name: string; start: string; done: string[]; cancelled: string[] }
 const contracts: Record<string, Contract> = {
   operation: { name: '保存 / 工作区操作', start: 'operation.start', done: ['operation.done'], cancelled: [] },

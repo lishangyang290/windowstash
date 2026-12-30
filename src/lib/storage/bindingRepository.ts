@@ -20,6 +20,13 @@ function suppressionKey(windowId: number): Promise<string> {
 }
 
 export const bindingRepository = {
+  async boundWorkspaceIds(scope: string) {
+    const bindings = await browser.storage.session.get(null);
+    const suffix = scope.slice('workspaces'.length);
+    return new Set(Object.entries(bindings)
+      .filter(([key]) => key.startsWith('windowBinding:') && key.endsWith(suffix))
+      .map(([, value]) => value));
+  },
   async get(windowId: number, requestedKey?: string): Promise<string | null> {
     const storageKey = await key(windowId, requestedKey);
     const result = await browser.storage.session.get(storageKey);

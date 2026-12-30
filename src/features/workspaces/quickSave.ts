@@ -2,7 +2,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { requireDataAccount } from '@/lib/storage/accountScope';
 import { bindingRepository } from '@/lib/storage/bindingRepository';
 import { workspaceRepository } from '@/lib/storage/workspaceRepository';
-import { readDeletionNotice } from './remoteDeletion';
+import { readDeletionNotice } from '@/lib/browser/remoteDeletion';
 import { resolveLogicalTabs } from './lazyRestore';
 import { focusWindowTab, reopenSavedTab, resolveWorkspaceStateForWindow, saveCurrentWindow } from './workspaceService';
 import { calculateTabDiff } from './tabDiff';

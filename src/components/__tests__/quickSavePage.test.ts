@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { QuickSaveMessage, QuickSaveReply } from '../quickSaveProtocol';
+import type { QuickSaveMessage, QuickSaveReply } from '@/features/workspaces/quickSaveProtocol';
 
 type Listener = (message: unknown, sender: { id?: string }, reply: (message: unknown) => void) => unknown;
 const mocks = vi.hoisted(() => ({ current: vi.fn(), send: vi.fn(), show: vi.fn(), add: vi.fn(), remove: vi.fn() }));

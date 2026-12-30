@@ -10,8 +10,8 @@ import type { StoredTab, WorkspaceContent, WorkspaceLocalRecord, WorkspaceStatus
 import { syncEngine } from '@/lib/sync/syncEngine';
 import { schedulePendingSync } from '@/lib/sync/pendingSync';
 import { syncTrace, traceContext } from '../../../shared/syncDiagnostics';
-import { getNativeWorkspace, publishNativeWorkspaces, libraryStateKey, NativeWorkspaceDeletedError } from '@/lib/companion/workspaces';
-import { pullNativeLibrary } from '@/lib/sync/nativeWatch';
+import { publishNativeWorkspaces } from '@/lib/companion/workspaces';
+import { getLocalWorkspace } from '@/lib/sync/localWorkspace';
 import { matchWorkspace, MIN_CANDIDATE_GAP, scoreWorkspaceMatch, type MatchableTab } from './workspaceMatcher';
 import {
   canLazyRestore,
@@ -45,24 +45,6 @@ async function recordLog(
   storageKey?: string,
 ) {
   void syncLogRepository.add({ workspaceId, workspaceName, action, result, message }, storageKey?.replace(/^workspaces/, STORAGE_KEYS.syncLogs));
-}
-
-async function getLocalWorkspace(id: string, scope: string, preferNative = true) {
-  const cached = await workspaceRepository.get(id, scope);
-  if (await tombstoneRepository.has(id, scope.replace(/^workspaces/, STORAGE_KEYS.tombstones))) return null;
-  let record;
-  try { record = await getNativeWorkspace(id, scope); }
-  catch (error) {
-    if (error instanceof NativeWorkspaceDeletedError) { await pullNativeLibrary(scope); return null; }
-    if (cached) return cached;
-    throw error;
-  }
-  if (cached && record && ((await browser.storage.local.get(libraryStateKey(scope)))[libraryStateKey(scope)] as { pending?: boolean } | undefined)?.pending) return cached;
-  // Save against the version the user edited; a newer native/cloud baseline must cause a conflict.
-  if (cached && !preferNative) return cached;
-  // Reading must not emit storage changes: popup refreshes read this path again.
-  // Native watch/import owns cache updates; restore persists its expiry separately.
-  return record ?? cached;
 }
 
 export async function getCurrentWindowSnapshot() {
@@ -160,6 +142,7 @@ export async function saveCurrentWindow(input: {
   name: string;
   status: WorkspaceStatus;
   closeAfterSave: boolean;
+  createOnly?: boolean;
   accountStorageKey?: string;
   expected?: { fingerprint: string; workspaceId: string | null; content: string };
 }): Promise<WorkspaceContent> {
@@ -175,7 +158,8 @@ export async function saveCurrentWindow(input: {
   if (!tabs.length) throw new Error('当前窗口没有可保存的标签页');
 
   const boundId = await bindingRepository.get(input.windowId, storageKey);
-  if (await hasMissingLazyTabs(boundId ?? undefined, input.windowId, true)) throw new Error('延迟标签页恢复尚未完成，请稍后重试；原工作区已保留');
+  if (input.createOnly && boundId) throw new Error('窗口已关联工作区，请重新打开弹窗确认');
+  if (!input.createOnly && await hasMissingLazyTabs(boundId ?? undefined, input.windowId, true)) throw new Error('延迟标签页恢复尚未完成，请稍后重试；原工作区已保留');
   if (boundId && await tombstoneRepository.has(boundId, storageKey.replace(/^workspaces/, STORAGE_KEYS.tombstones))) {
     await bindingRepository.suppress(input.windowId, storageKey);
     throw new Error('工作区已删除，请重新打开弹窗后保存为新工作区');

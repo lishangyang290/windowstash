@@ -1,5 +1,5 @@
 import React, { act } from 'react';
-vi.mock('@/features/workspaces/quickSavePage', () => ({ registerQuickSavePage: vi.fn(async () => {}) }));
+vi.mock('@/components/quickSavePage', () => ({ registerQuickSavePage: vi.fn(async () => {}) }));
 import { createRoot } from 'react-dom/client';
 import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import popupHtml from '../popup/index.html?raw';
 import { browser } from 'wxt/browser';
 import { deleteWorkspace, resolveWorkspaceStateForWindow, saveCurrentWindow } from '@/features/workspaces/workspaceService';
 import popupStyle from '../popup/style.css?raw';
-import { deletionNoticeKey } from '@/features/workspaces/remoteDeletion';
+import { deletionNoticeKey } from '@/lib/browser/remoteDeletion';
 
 const storage = vi.hoisted(() => new Map<string, unknown>());
 const authEvents = vi.hoisted(() => ({ changed: (() => {}) as (event?: import('@supabase/supabase-js').AuthChangeEvent, session?: import('@supabase/supabase-js').Session | null) => void }));
@@ -123,7 +123,7 @@ async function renderOptions() {
 }
 
 function button(text: string) {
-  const result = [...container.querySelectorAll('button')].find((item) => item.textContent === text);
+  const result = [...container.querySelectorAll('button')].find((item) => item.textContent === text || item.getAttribute('aria-label') === text);
   expect(result).toBeDefined();
   return result!;
 }
@@ -981,7 +981,7 @@ it('coalesces overlapping focus/pageshow and same-account auth checks', async ()
   expect(button('保存当前状态').disabled).toBe(false);
 });
 
-it.each(['resolved', 'unbound'] as const)('keeps normal popup actions without manual association for %s windows', async (status) => {
+it.each(['resolved', 'unbound', 'unresolved'] as const)('keeps normal popup actions without manual association for %s windows', async (status) => {
   loggedIn();
   const record: Awaited<ReturnType<typeof workspaceRepository.list>>[number] = {
     content: { id: 'workspace-1', name: 'Existing workspace', status: 'active', tabs: [{ title: 'Saved page', url: 'https://saved.example/', position: 0, pinned: false }], activeTabIndex: 0, createdAt: '', updatedAt: '' },
@@ -993,7 +993,7 @@ it.each(['resolved', 'unbound'] as const)('keeps normal popup actions without ma
   await renderPopup();
   expect(container.textContent).not.toContain('关联已有工作区');
   expect(container.querySelector('.associate-link, .association-shell')).toBeNull();
-  expect(container.querySelector('.reopen-workspace') !== null).toBe(status === 'resolved');
+  expect(container.querySelector('.reopen-workspace') !== null).toBe(status !== 'unbound');
   if (status === 'resolved') {
     expect(button('Existing workspace').getAttribute('aria-label')).toContain('重命名');
     expect(container.querySelector('.view-changes')?.textContent).toContain('项变更');
@@ -1003,10 +1003,21 @@ it.each(['resolved', 'unbound'] as const)('keeps normal popup actions without ma
     expect(container.querySelector('.reopen-workspace')?.getAttribute('aria-label')).toBe('重新打开工作区');
     await click('重新打开');
     expect(browser.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'REOPEN_WORKSPACE', workspaceId: record.content.id, sourceWindowId: 1 }));
-  } else await enter(0, 'New workspace');
+  } else {
+    if (status === 'unresolved') {
+      expect(container.textContent).not.toContain('保存当前状态');
+      await click('另存为新工作区');
+      expect(container.querySelector('.reopen-workspace')).toBeNull();
+      await click('← 返回');
+      expect(button('恢复已有工作区').disabled).toBe(false);
+      await click('另存为新工作区');
+    }
+    await enter(0, 'New workspace');
+  }
   const name = status === 'resolved' ? record.content.name : 'New workspace';
-  await click('保存当前状态');
-  expect(saveCurrentWindow).toHaveBeenCalledWith(expect.objectContaining({ windowId: 1, name, closeAfterSave: false }));
+  await click(status === 'unresolved' ? '保存工作区' : '保存当前状态');
+  expect(saveCurrentWindow).toHaveBeenCalledWith(expect.objectContaining({ windowId: 1, name, closeAfterSave: false, createOnly: status !== 'resolved' }));
+  if (status === 'unresolved') await click('另存为新工作区');
   await click('保存并关闭窗口');
   expect(saveCurrentWindow).toHaveBeenLastCalledWith(expect.objectContaining({ windowId: 1, name, closeAfterSave: true }));
   await click('管理工作区 →');

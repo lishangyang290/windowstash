@@ -1,20 +1,12 @@
-import { assessOperations, type Disposition, type Outcome } from './diagnosticOperations';
+import { assessOperations } from './diagnosticOperations';
+import type { DiagnosticEvent, Finding } from './diagnosticTypes';
+export type { Component, DiagnosticEvent, Finding, TraceContext } from './diagnosticTypes';
+
 /** Diagnostic wire format shared by both products. Only allowlisted scalars cross this boundary. */
 export const DIAGNOSTIC_SCHEMA = 'windowstash.diagnostics/1' as const;
 export const RETENTION_MS = 7 * 86_400_000;
 export const MAX_EVENTS = 4_000;
 export const MAX_STORE_BYTES = 2 * 1024 * 1024;
-export type Component = 'extension' | 'companion' | 'native-host' | 'companion-rust';
-export interface TraceContext { operationId: string; parentEventId?: string; trigger?: string; workspace?: string }
-export interface DiagnosticEvent {
-  id: string; timestamp: string; level: 'INFO' | 'WARN' | 'ERROR'; component: Component;
-  event: string; operationId: string; parentEventId?: string; correlationId?: string; blockedByOperationId?: string;
-  workspaceRef?: string; cloudVersion?: string; targetRef?: string; durationMs?: number;
-  result: 'started' | 'success' | 'waiting' | 'failed' | 'cancelled' | 'observed';
-  devicePlatform: string; deviceId: string; deviceSource?: 'native' | 'profile' | 'app' | 'unknown'; processId: string; buildId: string;
-  source: string; trigger?: string; errorCode?: string; retryAttempt?: number;
-  state: Record<string, number | boolean | string>;
-}
 const token = /^[a-zA-Z0-9_.:/-]{1,140}$/;
 const ref = /^[a-f0-9]{64}$/;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -87,14 +79,6 @@ export function retainEvents(events: DiagnosticEvent[], now = Date.now()): Diagn
   let bytes = 2, start = kept.length;
   while (start > 0) { const size = new TextEncoder().encode(JSON.stringify(kept[start - 1])).length + 1; if (bytes + size > MAX_STORE_BYTES) break; bytes += size; start--; }
   return kept.slice(start);
-}
-export interface Finding {
-  operationKey?: string; kind?: string; outcome?: Outcome; disposition?: Disposition;
-  severity?: 'info' | 'warning' | 'error'; recoveryEvidence?: string[];
-  confidence: 'confirmed' | 'suspected' | 'insufficient'; symptom: string;
-  evidence: string[]; lastSuccess?: string; firstAbnormal?: string;
-  devices: string[]; components: string[]; source: string[];
-  hypothesis: string; check: string; missing: string[];
 }
 export const eventNames: Record<string, string> = {
   'sync.coalesced': '同步请求已合并到后续校准',

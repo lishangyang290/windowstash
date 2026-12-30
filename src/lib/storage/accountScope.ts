@@ -1,3 +1,4 @@
+import { accountOwner } from '../../../shared/supabaseConfig';
 import { authLink, nativeAuth } from '@/lib/companion/auth';
 import { browser } from 'wxt/browser';
 import { STORAGE_KEYS } from '@/lib/constants';
@@ -6,7 +7,7 @@ const OWNER = 'windowstash-data-owner:v1';
 const REVISION = 'windowstash-data-revision:v1';
 const MIGRATED = 'windowstash-data-migrated:v1';
 const RECOVERED = 'windowstash-unowned-recovered:v1';
-export const accountOwner = (url: string, userId: string) => JSON.stringify([new URL(url).href.replace(/\/+$/, ''), userId]);
+export { accountOwner };
 export async function legacyDataSummary() {
   const keys = [STORAGE_KEYS.workspaces, STORAGE_KEYS.tombstones];
   const state = await browser.storage.local.get([MIGRATED, RECOVERED, ...keys, ...keys.map((key) => `${key}:signed-out`)]);

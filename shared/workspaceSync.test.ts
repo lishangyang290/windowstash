@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CloudWorkspaceRow, WorkspaceLocalRecord } from '../src/types/workspace';
+import type { CloudWorkspaceRow, WorkspaceLocalRecord } from './workspace';
 import { readLibrary, synchronize, resolveSynchronizedConflict, workspaceHash, type LocalExchange, type NativeLibrary } from './workspaceSync';
 const id = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222', user = 'user-A', stamp = '2026-10-14T01:00:00.000Z';
 function record(name = 'Offline'): WorkspaceLocalRecord {

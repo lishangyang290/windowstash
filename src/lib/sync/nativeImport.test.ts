@@ -10,7 +10,7 @@ vi.mock('wxt/browser', () => ({ browser: { storage: {
 vi.mock('@/lib/storage/accountScope', () => ({ requireDataAccount: async () => ({}), withDataAccount: async (_account: unknown, task: () => unknown) => task() }));
 vi.mock('@/lib/companion/workspaces', () => ({ libraryStateKey: (scope: string) => `state:${scope}`, persistLibraryChange: fixture.persist }));
 vi.mock('@/lib/storage/windowAssociationRepository', () => ({ windowAssociationRepository: { removeForWorkspaces: async () => {} } }));
-vi.mock('@/features/workspaces/remoteDeletion', () => ({ notifyRemoteDeletion: vi.fn(), restoreDeletionNotices: async () => {} }));
+vi.mock('@/lib/browser/remoteDeletion', () => ({ notifyRemoteDeletion: vi.fn(), restoreDeletionNotices: async () => {} }));
 vi.mock('../../../shared/workspaceSync', () => ({ readLibrary: async () => structuredClone(fixture.library) }));
 import { importNativeLibrary } from './nativeImport';
 import { configureDiagnostics, flushDiagnostics } from '../../../shared/syncDiagnostics';

@@ -24,9 +24,9 @@ import {
 } from '@/features/workspaces/workspaceService';
 import { validateWorkspaceName } from '@/features/workspaces/workspaceName';
 import type { WorkspaceLocalRecord, WorkspaceStatus } from '@/types/workspace';
-import { useVerifiedAccess } from '@/lib/supabase/useVerifiedAccess';
+import { useVerifiedAccess } from '@/hooks/useVerifiedAccess';
 import { WorkspaceActions } from './WorkspaceActions';
-import { acknowledgeDeletion, deletionNoticeKey, type DeletionNotice } from '@/features/workspaces/remoteDeletion';
+import { acknowledgeDeletion, deletionNoticeKey, type DeletionNotice } from '@/lib/browser/remoteDeletion';
 import { loadPopupWindow, readPopupWindow, watchPopupTabs, type PopupSnapshot } from './startup';
 import { startPopupPerformance, markPopupCommit, popupPerformanceSnapshot } from '@/lib/popupPerformance';
 import '@/styles/base.css';
@@ -142,6 +142,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   const [reopening, setReopening] = React.useState('');
   const [reopeningWorkspace, setReopeningWorkspace] = React.useState(false);
   const [saveAction, setSaveAction] = React.useState<SaveAction | null>(null);
+  const [saveAsNew, setSaveAsNew] = React.useState(false);
   const [savePhase, setSavePhase] = React.useState<SavePhase>('idle');
   const [error, setError] = React.useState(initial.error);
   const [logicalTabsReady, setLogicalTabsReady] = React.useState(initial.logicalTabsReady);
@@ -260,9 +261,10 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
     setSavePhase('saving');
     setError('');
     try {
-      await saveCurrentWindow({ windowId, name, status, closeAfterSave, accountStorageKey: accountKey });
+      await saveCurrentWindow({ windowId, name, status, closeAfterSave, accountStorageKey: accountKey, createOnly: !isBound });
       if (!closeAfterSave) {
         await refresh(windowId);
+        setSaveAsNew(false);
         setPage('main');
       }
       setSavePhase('idle');
@@ -344,14 +346,17 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   const isUnavailable = resolution?.status === 'unavailable';
   const isUnresolved = resolution?.status === 'unresolved';
   const recovering = !logicalTabsReady;
+  const chooseAction = isUnresolved && (!saveAsNew || recovering);
+  const manager = <button className="manager-link" onClick={() => void browser.runtime.openOptionsPage()}>管理工作区 <span>→</span></button>;
   const buttons = <WorkspaceActions
+    saveLabel={isUnresolved ? '保存工作区' : '保存当前状态'}
     action={saveAction}
     phase={savePhase}
     saveBlocked={refreshing || resolution == null || !logicalTabsReady || isUnavailable}
     reopenBlocked={refreshing || isUnavailable}
     reopenLabel={recovering ? '从已保存工作区恢复' : '重新打开工作区'}
     reopeningWorkspace={reopeningWorkspace}
-    showReopen={isBound || isUnresolved}
+    showReopen={isBound}
     onSave={(close) => void submit(close)}
     onReopen={() => void reopen()}
   />;
@@ -399,16 +404,39 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   }
 
   return (
-    <main className="popup-shell popup-main-shell" data-popup-state="ready">
+    <main className="popup-shell popup-main-shell" data-popup-state="ready" data-detached={isUnresolved || undefined}>
       {successToast}
-      <header className="popup-header"><Logo /></header>
+      <header className="popup-header">
+        {isUnresolved && !chooseAction ? (
+          <button className="back-button" disabled={savePhase === 'saving'} onClick={() => { setSaveAsNew(false); setError(''); }}>← 返回</button>
+        ) : <Logo />}
+        {isUnresolved && manager}
+      </header>
       <section className="popup-content">
+        {isUnresolved && (
+          <div className="detached-summary">
+            <div>
+              <h1>{chooseAction ? '当前窗口' : '另存为新工作区'}</h1>
+              <p>{chooseAction ? `${tabs.length} 个标签页 · 未匹配到工作区` : `保存当前窗口的 ${tabs.length} 个标签页`}</p>
+            </div>
+            <span className="window-stack" aria-hidden="true" />
+          </div>
+        )}
         {resolution == null ? (
           <div className="unchanged-state">正在识别当前工作区…</div>
         ) : isUnavailable ? (
           <div className="unchanged-state">暂时无法读取此工作区，请稍后重试<button className="button" disabled={refreshing} onClick={() => void refresh(windowId ?? undefined)}>重试</button></div>
-        ) : isUnresolved ? (
-          <div className="unchanged-state">无法可靠识别当前工作区，请从已保存工作区列表中选择恢复。</div>
+        ) : chooseAction ? (
+          <div className="window-choices">
+            <button className="button button-primary" aria-label="另存为新工作区" disabled={refreshing || recovering} onClick={() => setSaveAsNew(true)}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z M12 10v6m-3-3h6" /></svg>
+              <span>另存为新工作区<small>保存这些标签页，原工作区不变</small></span>
+            </button>
+            <button className="button reopen-workspace" aria-label="恢复已有工作区" disabled={refreshing} onClick={() => void reopen()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M3 9a9 9 0 1 1 .6 7M12 7v5l3 2" /></svg>
+              <span>恢复已有工作区<small>在新窗口打开，保留当前窗口</small></span>
+            </button>
+          </div>
         ) : isBound ? (
           <div className="bound-summary">
             <div className="bound-header">
@@ -452,8 +480,8 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
           </div>
         ) : (
           <>
-            <div className="window-summary"><strong>当前窗口</strong><span>{unsaved ? '未保存 · ' : ''}{tabs.length} 个标签页</span></div>
-            <label className="name-field"><span>名称</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="请输入工作区名称" autoFocus /></label>
+            {!isUnresolved && <div className="window-summary"><strong>当前窗口</strong><span>{unsaved ? '未保存 · ' : ''}{tabs.length} 个标签页</span></div>}
+            <label className="name-field"><span>{isUnresolved ? '工作区名称' : '名称'}</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="请输入工作区名称" autoFocus /></label>
           </>
         )}
 
@@ -475,9 +503,9 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
         ) : null}
 
         {error ? <div className="inline-error" role="alert">{error}</div> : null}
-        {isBound ? React.cloneElement(buttons, { variant: 'save' }) : buttons}
+        {isBound ? React.cloneElement(buttons, { variant: 'save' }) : !chooseAction && buttons}
       </section>
-      <button className="manager-link" onClick={() => void browser.runtime.openOptionsPage()}>管理工作区 <span>→</span></button>
+      {!isUnresolved && manager}
     </main>
   );
 }

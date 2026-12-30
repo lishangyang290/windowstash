@@ -14,7 +14,7 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-export const accountOwner = (url: string, userId: string) => JSON.stringify([new URL(url).href.replace(/\/+$/, ''), userId]);
+export { accountOwner } from '../../../shared/supabaseConfig';
 let accountScope = 'signed-out';
 const scoped = (key: string) => accountScope ? `${key}:${accountScope}` : key;
 function copyCache(previous: string, next: string, merge: boolean) {

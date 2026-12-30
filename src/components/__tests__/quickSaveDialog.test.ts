@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { showQuickSaveDialog } from '../quickSaveDialog';
 import { showSuccessToast } from '@/components/showSuccessToast';
-import type { QuickSaveMessage, QuickSavePreview, QuickSaveReply } from '../quickSaveProtocol';
+import type { QuickSaveMessage, QuickSavePreview, QuickSaveReply } from '@/features/workspaces/quickSaveProtocol';
 
 const preview: QuickSavePreview = { token: 'preview-1', name: '', existing: false, tabCount: 3, reordered: false,
   counts: { added: 3, removed: 0, updated: 0 }, changes: [0, 1, 2].map(index => ({ kind: 'added', title: `<页面 ${index}>`, url: `https://example.com/${index}`, position: index, pinned: false })) };

@@ -1,6 +1,8 @@
-import type { CloudWorkspaceRow, WorkspaceContent, WorkspaceLocalRecord } from '../src/types/workspace';
+import { workspaceHash, type CloudWorkspaceRow, type WorkspaceContent, type WorkspaceLocalRecord } from './workspace';
 import type { TraceContext } from './diagnostics';
 import { traceContext, syncTrace, syncFailure } from './syncDiagnostics';
+
+export { workspaceHash };
 
 export interface NativeLibrary {
   diagnostics?: Record<string, TraceContext>;
@@ -19,12 +21,6 @@ export interface SyncCloud {
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const MAX_BYTES = 16 * 1024 * 1024, CHUNK = 16_384;
 function fail(): never { throw new Error('同步数据校验失败，本机数据已保留'); }
-export async function workspaceHash(content: WorkspaceContent): Promise<string> {
-  const stable = { name: content.name, status: content.status,
-    tabs: [...content.tabs].sort((a, b) => a.position - b.position).map(({ title, url, position, pinned }) => ({ title, url, position, pinned })),
-    activeTabIndex: content.activeTabIndex };
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(stable))))].map(b => b.toString(16).padStart(2, '0')).join('');
-}
 export async function readLibrary(exchange: LocalExchange): Promise<NativeLibrary> {
   const parts: Uint8Array[] = []; let chunks = 1, generation: number | undefined;
   for (let index = 0; index < chunks; index++) {

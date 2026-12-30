@@ -1,8 +1,8 @@
 import React from 'react';
 import { browser } from 'wxt/browser';
 import type { Session } from '@supabase/supabase-js';
-import { authService } from './authService';
-import { getSupabaseConfig, type SupabaseConfig } from './client';
+import { authService } from '@/lib/supabase/authService';
+import { getSupabaseConfig, type SupabaseConfig } from '@/lib/supabase/client';
 import { measurePopupStage } from '@/lib/popupPerformance';
 
 type Access = { config: SupabaseConfig | null; session: Session | null };
