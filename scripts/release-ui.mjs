@@ -4,9 +4,19 @@ export function terminalUI(output = process.stdout, log = (text) => console.log(
   const style = (code, text) => color ? `\x1b[${code}m${text}\x1b[0m` : text;
   const dim = (text) => style('2', text);
   const bold = (text) => style('1', text);
+  const separator = () => dim('─'.repeat(Math.max(1, Math.min(48, (output.columns || 80) - 4))));
   return {
     dim, bold,
-    section(title) { log(`\n${dim('─'.repeat(48))}\n\n${bold(title)}\n`); },
+    section(title) { log(`\n${separator()}\n\n${bold(title)}\n`); },
+    releaseConfirmation(version, notes) {
+      this.section('确认识别结果');
+      log(`  ${dim('目标版本')}\n\n    ${bold(`v${version}`)}\n`);
+      log(`  ${separator()}\n\n  ${bold('更新说明')}\n`);
+      log(notes.map(note => `    • ${note}`).join('\n\n'));
+      log(`\n  ${separator()}\n\n  ${bold('操作菜单')}\n`);
+      log(`    ${style('1;32', '1. 确认无误，继续')}\n`);
+      log(['2. 修改目标版本', '3. 修改更新说明', '4. 重新粘贴', dim('5. 取消')].map(item => `    ${item}`).join('\n'));
+    },
     field(label, value) { log(`  ${label}  ${value}`); },
     list(items) { log(items.map((item) => `  ${item}`).join('\n')); },
     hint(text) { log(`\n  ${dim(text)}\n`); },

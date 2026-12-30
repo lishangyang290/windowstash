@@ -55,12 +55,8 @@ export async function confirmRelease(io, current, input, log = console.log) {
   const ui = terminalUI(process.stdout, log);
   while (true) {
     if (!input.notes.length) input.notes = manualNotes(await io.paste('请补充本次更新说明，每行一条。'));
-    ui.section('确认识别结果');
-    ui.field('目标版本', ui.bold(`v${input.version}`));
-    ui.hint('更新说明');
-    ui.list(input.notes.map(note => `- ${note}`));
-    ui.list(['1. 不需要，继续', '2. 修改目标版本', '3. 修改更新说明', '4. 重新粘贴', '5. 取消']);
-    const choice = await io.ask('是否需要修改发布信息？');
+    ui.releaseConfirmation(input.version, input.notes);
+    const choice = await io.ask('确认以上内容，或选择要修改的项目。\n  输入 1–5 后按 Enter（1 = 确认无误，继续）：');
     if (choice === '1' && input.notes.length) return input;
     if (choice === '2') {
       const version = (await io.ask('请输入目标 X.Y.Z：')).replace(/^v/, '');

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { Readable, Writable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { Buffer } from 'node:buffer';
+import { stripVTControlCharacters } from 'node:util';
 import { command, npmInvocation, parseRelease, validateInput, planFiles, applyFiles, restoreFiles, saveJournal, recoverPrepared, preflight, checkRemote, runChecks, publish, recoveryPlan, inspectRelease, readOnlyQueries, retryReadOnly } from './release-core.mjs';
 import { terminalUI, presentedCommand, workflowProgress, liveProgress } from './release-ui.mjs';
 import { inputLines, editRelease, confirmRelease, showResult, recoverRelease, handleReleaseState } from './release.mjs';
@@ -296,6 +297,7 @@ syncBuiltinESMExports();
     assert.deepEqual(upload.slice(3, upload.indexOf('--repo')).map((path) => path.split(/[\\/]/).at(-1)).sort(), names);
     const body = await readFile(resolve(directory, 'body.md'), 'utf8');
     assert.equal((body.match(/https:\/\/github.com\/[^)]+\/releases\/download\//g) ?? []).length, 2);
+    assert.deepEqual([...body.matchAll(/^- \[([^\]]+)\]\(/gm)].map(match => match[1]), ['苹果M芯片', 'Windows x64']);
     assert.doesNotMatch(body, /setup\.exe|setup\.pkg/);
     assert.deepEqual(calls.filter((args) => args[0] === 'release').map((args) => args[1]), ['create', 'upload', 'view', 'download', 'edit']);
     assert.ok(calls.at(-1).includes('--draft=false'));
@@ -600,7 +602,7 @@ test('确认菜单展示完整版本和每条说明，支持反复编辑及重�
   assert.deepEqual(result.notes, ['重新粘贴说明']);
   const output = messages.join('\n');
   for (const text of ['v0.4.0', 'v0.5.0', 'v0.6.0', '原说明', '第一条', '第二条', '重新粘贴说明',
-    '1. 不需要，继续', '2. 修改目标版本', '3. 修改更新说明', '4. 重新粘贴', '5. 取消']) assert.ok(output.includes(text), text);
+    '1. 确认无误，继续', '2. 修改目标版本', '3. 修改更新说明', '4. 重新粘贴', '5. 取消']) assert.ok(output.includes(text), text);
   assert.ok(messages.filter(line => line.includes('确认识别结果')).length > 4);
   assert.equal(await input.ask(''), 'sentinel'); input.close();
 });
@@ -885,6 +887,39 @@ test('UI 使用留白、轻分隔线与明确的粘贴结束提示', () => {
   assert.match(ui.paste('粘贴内容'), /:end.*\n.*:cancel/);
   assert.match(ui.prompt('请选择'), /\n\n {2}› $/);
 });
+for (const columns of [16, 32, 48, 80, 120]) {
+  for (const [tty, term, noColor] of [[true, 'xterm-256color', false], [true, 'xterm', false], [false, 'xterm', false], [true, 'dumb', false], [true, 'xterm', true]]) {
+    test(`确认区域完整保留长文案：宽度=${columns} TTY=${tty} TERM=${term} NO_COLOR=${noColor}`, (t) => {
+      const previous = { TERM: process.env.TERM, NO_COLOR: process.env.NO_COLOR };
+      t.after(() => { for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
+      process.env.TERM = term;
+      if (noColor) process.env.NO_COLOR = ''; else delete process.env.NO_COLOR;
+      const notes = ['优化跨平台发布体验，保留所有安全检查，并在较窄的终端中完整展示每一条更新说明。',
+        'LongUnbrokenReleaseNote'.repeat(8), '保留中文、emoji 🚀 和多行文案\n第二行内容'];
+      const messages = [], ui = terminalUI({ isTTY: tty, columns }, text => messages.push(text));
+      ui.releaseConfirmation('123.456.789', notes);
+      const output = messages.join('\n'), plain = stripVTControlCharacters(output);
+      const baseline = [];
+      terminalUI({ isTTY: false, columns }, text => baseline.push(text)).releaseConfirmation('123.456.789', notes);
+      assert.equal(plain, baseline.join('\n'));
+      for (const text of ['v123.456.789', ...notes, '1. 确认无误，继续', '2. 修改目标版本', '3. 修改更新说明', '4. 重新粘贴', '5. 取消']) assert.ok(plain.includes(text), text);
+      assert.match(plain, /目标版本\n\n {4}v123\.456\.789\n/);
+      assert.match(plain, /更新说明\n\n {4}• /);
+      assert.match(plain, /\n\n {2}─+\n\n {2}操作菜单\n\n {4}1\. 确认无误，继续\n\n {4}2\./);
+      assert.match(plain, / {4}2\. 修改目标版本\n {4}3\. 修改更新说明\n {4}4\. 重新粘贴\n {4}5\. 取消/);
+      const dividers = plain.split('\n').filter(line => /^ *─+$/.test(line));
+      assert.equal(dividers.length, 3);
+      for (const line of dividers) assert.ok(line.length <= columns);
+      if (tty && term !== 'dumb' && !noColor) {
+        assert.ok(output.includes('    2. 修改目标版本\n    3. 修改更新说明\n    4. 重新粘贴\n'));
+        assert.ok(output.includes('\x1b[1mv123.456.789\x1b[0m'));
+        assert.ok(output.includes('\x1b[1;32m1. 确认无误，继续\x1b[0m'));
+        assert.ok(output.includes('\x1b[2m5. 取消\x1b[0m'));
+        assert.equal(output.split('\x1b[1;32m').length - 1, 1);
+      } else assert.ok(!output.includes('\x1b['));
+    });
+  }
+}
 test('状态颜色克制，普通字段保持默认颜色', (t) => {
   const previous = { TERM: process.env.TERM, NO_COLOR: process.env.NO_COLOR };
   t.after(() => { for (const [key, value] of Object.entries(previous)) if (value === undefined) delete process.env[key]; else process.env[key] = value; });
