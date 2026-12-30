@@ -22,6 +22,16 @@ beforeEach(() => {
   window.HTMLElement.prototype.scrollTo = vi.fn();
   container = document.getElementById('root')!; root = createRoot(container);
 });
+
+it('shows a standalone startup record without a sync checklist or a duplicate timeline', async () => {
+  const startup = { ...event, event: 'lifecycle.start', level: 'INFO' as const, result: 'started' as const, errorCode: undefined };
+  await act(async () => root.render(<DiagnosticCenter load={async () => makeBundle([startup])} enableDetails={async () => {}} />));
+  await click('事件记录 1');
+  const pane = container.querySelector('.diag-detail-pane')!;
+  expect(pane.textContent).toContain('组件进程已启动');
+  expect(pane.querySelector('.diag-timeline, .diag-missing, .diag-summary-strip')).toBeNull();
+  expect(pane.querySelector('details pre')?.textContent).toContain(startup.source);
+});
 function records(count: number): DiagnosticEvent[] {
   return Array.from({ length: count }, (_, index) => ({ ...event,
     id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,

@@ -6,7 +6,7 @@ import { authorizeCompanion, nativeAuth, NativeAuthError } from '@/lib/companion
 import { authService } from '@/lib/supabase/authService';
 import { getSupabaseConfig, resetMissingCompanionLink, type SupabaseConfig } from '@/lib/supabase/client';
 
-export function CompanionLogin({ login }: { login: (refresh: () => Promise<void>, previous?: () => void, onBusyChange?: (busy: boolean) => void, showTitle?: boolean) => React.ReactNode }) {
+export function CompanionLogin({ login }: { login: (refresh: () => Promise<void>, previous?: () => void, onBusyChange?: (busy: boolean) => void) => React.ReactNode }) {
   const navigation = useSetupNavigation();
   const params = new URLSearchParams(location.search);
   const request = params.get('companionLogin'), route = params.get('companionRoute');
@@ -68,7 +68,7 @@ export function CompanionLogin({ login }: { login: (refresh: () => Promise<void>
     } finally { busy.current = false; }
   }
   if (valid && !expired && config !== undefined && (!config || !session || relogin || navigation.editing)) {
-    return <SetupFlow config={config} navigation={navigation} authorization login={(previous, onBusyChange, showTitle) => login(refresh, previous, onBusyChange, showTitle)} onSaved={refresh} message={message} />;
+    return <SetupFlow config={config} navigation={navigation} authorization login={(previous, onBusyChange) => login(refresh, previous, onBusyChange)} onSaved={refresh} message={message} />;
   }
   return <PageShell><div className="authorization-shell"><div className="authorization-content">
     <section className="authorization-task" aria-label="Companion 登录">

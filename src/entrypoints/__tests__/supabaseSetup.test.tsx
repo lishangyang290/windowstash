@@ -134,7 +134,7 @@ async function click(text: string) {
 
 async function verifyAndContinue() {
   await click('验证连接');
-  if (!button('下一步').disabled) await click('下一步');
+  if (!button('下一步 · 注册 / 登录').disabled) await click('下一步 · 注册 / 登录');
 }
 
 async function enter(index: number, value: string) {
@@ -176,21 +176,21 @@ describe('Supabase first setup', () => {
     await renderOptions();
     expect(button('分步引导').getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('input')).toBeNull();
-    await click('项目已创建，下一步');
+    await click('下一步 · 初始化数据库');
     await click('复制初始化 SQL');
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(schema);
     expect(container.querySelector('[aria-current="step"]')?.textContent).toContain('初始化数据库');
     expect(storage.has('supabaseConfig')).toBe(false);
-    await click('已运行 SQL，下一步');
+    await click('下一步 · 连接 Supabase');
     await enter(0, config.url);
     await enter(1, config.publishableKey);
-    await click('上一步');
+    await click('上一步 · 初始化数据库');
     expect(container.querySelector('input')).toBeNull();
     await click('快速配置');
     expect(container.querySelectorAll('input')[0]!.value).toBe(config.url);
     expect(container.querySelectorAll('input')[1]!.value).toBe(config.publishableKey);
     await click('分步引导');
-    await click('已运行 SQL，下一步');
+    await click('下一步 · 连接 Supabase');
     expect(container.querySelectorAll('input')[1]!.value).toBe(config.publishableKey);
     await verifyAndContinue();
     expect(storage.get('supabaseConfig')).toEqual(config);
@@ -200,8 +200,8 @@ describe('Supabase first setup', () => {
 
   it('restores a draft after remounting but requires a fresh connection verification', async () => {
     await renderOptions();
-    await click('项目已创建，下一步');
-    await click('已运行 SQL，下一步');
+    await click('下一步 · 初始化数据库');
+    await click('下一步 · 连接 Supabase');
     await enter(0, config.url);
     await enter(1, config.publishableKey);
     await click('快速配置');
@@ -221,8 +221,8 @@ describe('Supabase first setup', () => {
 
   it('stays on the connection step when the server rejects credentials and retries without losing inputs', async () => {
     await renderOptions();
-    await click('项目已创建，下一步');
-    await click('已运行 SQL，下一步');
+    await click('下一步 · 初始化数据库');
+    await click('下一步 · 连接 Supabase');
     await enter(0, config.url);
     await enter(1, config.publishableKey);
     vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
@@ -236,8 +236,8 @@ describe('Supabase first setup', () => {
 
   it('shares one dashboard entry beside the connection heading and keeps help with each input', async () => {
     await renderOptions();
-    await click('项目已创建，下一步');
-    await click('已运行 SQL，下一步');
+    await click('下一步 · 初始化数据库');
+    await click('下一步 · 连接 Supabase');
     const tasks = container.querySelectorAll('.config-field-task');
     expect(tasks).toHaveLength(2);
     expect(container.querySelector('.config-connection-heading a')?.getAttribute('href')).toBe('https://supabase.com/dashboard');
@@ -246,10 +246,12 @@ describe('Supabase first setup', () => {
     expect(tasks[0]!.querySelector('input')?.type).toBe('url');
     expect(tasks[1]!.querySelector('a')).toBeNull();
     expect(tasks[1]!.querySelector('input')?.type).toBe('password');
-    expect(container.querySelector('.config-step-count')).toBeNull();
-    const guidedActions = container.querySelector('.config-footer')!.textContent!.replace('上一步', '');
+    expect(container.querySelector('.config-step-count')?.textContent).toBe('第 3 步，共 4 步');
+    expect(container.querySelector('.config-footer-row .config-verify-button')).toBe(button('验证连接'));
+    const guidedActions = container.querySelector('.config-footer')!.textContent!.replace('上一步 · 初始化数据库', '');
     await click('快速配置');
     expect(container.querySelectorAll('.config-steps button')).toHaveLength(2);
+    expect(container.querySelector('.config-step-count')?.textContent).toBe('第 1 步，共 2 步');
     expect(container.querySelector('.config-fields details')).toBeNull();
     expect(button('验证连接')).toBeDefined();
     expect(container.querySelector('.config-footer')!.textContent).toBe(guidedActions);
@@ -270,8 +272,8 @@ describe('Supabase first setup', () => {
     expect(storage.has('supabaseConfig')).toBe(false);
     await act(async () => resolve({ ok: true } as Response));
     expect(storage.has('supabaseConfig')).toBe(false);
-    expect(button('下一步').disabled).toBe(false);
-    await click('下一步');
+    expect(button('下一步 · 注册 / 登录').disabled).toBe(false);
+    await click('下一步 · 注册 / 登录');
     expect(storage.get('supabaseConfig')).toEqual(config);
     expect(container.querySelector('.auth-form')).not.toBeNull();
   });
@@ -285,12 +287,12 @@ describe('Supabase first setup', () => {
     await act(async () => steps[2]!.click());
     expect(container.querySelectorAll('input')).toHaveLength(2);
     await act(async () => steps[0]!.click());
-    await click('项目已创建，下一步');
+    await click('下一步 · 初始化数据库');
     await click('复制初始化 SQL');
     steps = container.querySelectorAll('.config-steps button');
     expect(steps[0]!.dataset.state).toBe('complete');
     expect(steps[2]!.disabled).toBe(false);
-    await click('已运行 SQL，下一步');
+    await click('下一步 · 连接 Supabase');
     await act(async () => container.querySelectorAll<HTMLButtonElement>('.config-steps button')[0]!.click());
     expect(container.querySelector('[aria-current="step"]')?.textContent).toContain('创建项目');
     act(() => root.unmount());
@@ -335,13 +337,25 @@ describe('Supabase first setup', () => {
     expect(storage.has('supabaseConfig')).toBe(false);
   });
 
-  it('provides a manual SQL copy fallback when clipboard access fails', async () => {
+  it('opens the full SQL preview for reading and manual copying if clipboard access fails', async () => {
     await renderOptions();
-    await click('项目已创建，下一步');
+    await click('下一步 · 初始化数据库');
+    const dialog = container.querySelector<HTMLDialogElement>('dialog.config-code')!;
+    Object.assign(dialog, { open: false, showModal() { this.open = true; }, close() { this.open = false; } });
+    expect(container.querySelector('.config-guide > pre code')?.textContent).toBe(schema);
+    await click('放大查看');
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector('pre code')?.textContent).toBe(schema);
+    await click('关闭 SQL 预览');
+    expect(dialog.open).toBe(false);
     vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(new Error('denied'));
     await click('复制初始化 SQL');
-    expect(container.textContent).toContain('无法复制');
-    expect(container.querySelector('pre code')?.textContent).toBe(schema);
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain('无法自动复制');
+    await click('复制全部');
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(schema);
+    expect(dialog.open).toBe(false);
+    expect(container.querySelector('[aria-current="step"]')?.textContent).toContain('初始化数据库');
   });
 
   it('allows retrying if opening Options fails', async () => {
@@ -454,7 +468,7 @@ describe('manager authentication access', () => {
     storage.set('supabaseConfig', config);
     storage.set('workspaces', { pending: 'preserved' });
     await renderOptions();
-    await click('上一步');
+    await click('上一步 · 连接 Supabase');
     expect(container.querySelector('.auth-form')).toBeNull();
     expect(container.querySelectorAll('input')[0]!.value).toBe(config.url);
     expect(button('快速配置').getAttribute('aria-pressed')).toBe('true');
@@ -471,6 +485,23 @@ describe('manager authentication access', () => {
 
 
 describe('exclusive setup and login stages', () => {
+  it('keeps the login shell, email and action row mounted when switching to registration', async () => {
+    storage.set('supabaseConfig', config);
+    await renderOptions();
+    const shell = container.querySelector('.flow-login');
+    const actions = container.querySelector('.flow-footer');
+    const email = container.querySelector('input');
+    await enter(0, 'demo@example.invalid');
+    await click('注册');
+    expect(container.querySelectorAll('.auth-form input')).toHaveLength(3);
+    expect(container.querySelector('.account-heading h3')?.textContent).toBe('注册');
+    await click('登录');
+    expect(container.querySelector('.flow-login')).toBe(shell);
+    expect(container.querySelector('.flow-footer')).toBe(actions);
+    expect(container.querySelector('input')).toBe(email);
+    expect(email?.value).toBe('demo@example.invalid');
+  });
+
   it.each(['快速配置', '分步引导'])('returns from login to %s with the saved fields and blocks login after edits without touching saved data', async (mode) => {
     await renderOptions();
     await click(mode);
@@ -485,7 +516,7 @@ describe('exclusive setup and login stages', () => {
     expect(container.querySelector('.flow-footer .button-primary')?.getAttribute('form')).toBe(container.querySelector('.auth-form')?.id);
     expect(container.querySelector('.authorization-login-title')).toBeNull();
     expect(container.querySelector('.login-config')).toBeNull();
-    await click('上一步');
+    await click('上一步 · 连接 Supabase');
     expect(container.querySelector('.auth-form')).toBeNull();
     expect(container.querySelector('.dashboard')).toBeNull();
     expect(container.querySelectorAll('input')).toHaveLength(2);
@@ -493,7 +524,7 @@ describe('exclusive setup and login stages', () => {
     expect(container.querySelectorAll('input')[1]!.value).toBe(config.publishableKey);
     expect(button(mode).getAttribute('aria-pressed')).toBe('true');
     await enter(0, 'https://unsaved.supabase.co');
-    expect(button('下一步').disabled).toBe(true);
+    expect(button('下一步 · 注册 / 登录').disabled).toBe(true);
     expect(button('注册 / 登录').disabled).toBe(true);
     expect(container.querySelector('.auth-form')).toBeNull();
     expect([...container.querySelectorAll('button')].some((item) => item.textContent === '取消')).toBe(false);
@@ -508,7 +539,7 @@ describe('exclusive setup and login stages', () => {
     await act(async () => container.querySelectorAll<HTMLButtonElement>('.config-steps button')[0]!.click());
     await enter(0, 'https://unsaved.supabase.co');
     expect(button('注册 / 登录').disabled).toBe(true);
-    expect(button('下一步').disabled).toBe(true);
+    expect(button('下一步 · 注册 / 登录').disabled).toBe(true);
     await click('验证连接');
     await click('注册 / 登录');
     expect(container.querySelector('.auth-form')).not.toBeNull();
@@ -523,7 +554,7 @@ describe('exclusive setup and login stages', () => {
     storage.set('supabaseConfig', config);
     await renderOptions();
     await click(mode === '快速配置' ? '分步引导' : '快速配置');
-    await click('上一步');
+    await click('上一步 · 连接 Supabase');
     await click('注册 / 登录');
     await click(mode);
     for (let count = 0; count < 3; count++) {
@@ -544,7 +575,7 @@ describe('exclusive setup and login stages', () => {
     if (mode === '分步引导') await act(async () => container.querySelectorAll<HTMLButtonElement>('.config-steps button')[2]!.click());
     await enter(0, config.url);
     await enter(1, config.publishableKey);
-    expect(button('下一步').disabled).toBe(true);
+    expect(button('下一步 · 注册 / 登录').disabled).toBe(true);
     await click('验证连接');
     expect(button('验证成功').disabled).toBe(true);
     expect(container.querySelector('.success-toast')?.textContent).toBe('Supabase 验证成功');
@@ -552,22 +583,22 @@ describe('exclusive setup and login stages', () => {
     act(() => root.unmount()); root = createRoot(container);
     await renderOptions();
     expect(button('验证成功').disabled).toBe(true);
-    await click('下一步');
-    await click('上一步');
+    await click('下一步 · 注册 / 登录');
+    await click('上一步 · 连接 Supabase');
     expect(button('验证成功').disabled).toBe(true);
     await click('注册 / 登录');
-    await click('上一步');
+    await click('上一步 · 连接 Supabase');
     expect(fetch).toHaveBeenCalledTimes(1);
     for (const index of [0, 1]) {
       await enter(index, index === 0 ? 'https://new.supabase.co' : 'sb_publishable_new');
-      expect(button('下一步').disabled).toBe(true);
+      expect(button('下一步 · 注册 / 登录').disabled).toBe(true);
       expect(button('注册 / 登录').disabled).toBe(true);
       if (index === 0) {
         await enter(0, config.url);
-        expect(button('下一步').disabled).toBe(true);
+        expect(button('下一步 · 注册 / 登录').disabled).toBe(true);
       }
       await click('验证连接');
-      expect(button('下一步').disabled).toBe(false);
+      expect(button('下一步 · 注册 / 登录').disabled).toBe(false);
     }
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(storage.get('supabaseConfig')).toEqual(config);
@@ -576,7 +607,7 @@ describe('exclusive setup and login stages', () => {
   it('restores the configuration stage on refresh and switches content on back without stacking forms', async () => {
     storage.set('supabaseConfig', config);
     await renderOptions();
-    await click('上一步');
+    await click('上一步 · 连接 Supabase');
     const editingURL = window.location.href;
     expect(window.location.search).toContain('view=config');
     act(() => root.unmount()); root = createRoot(container);

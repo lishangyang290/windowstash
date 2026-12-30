@@ -30,7 +30,7 @@ export function useSetupNavigation() {
 export function SetupFlow({ config, navigation, login, onSaved, authorization = false, message }: {
   config: SupabaseConfig | null;
   navigation: ReturnType<typeof useSetupNavigation>;
-  login: (previous: () => void, onBusyChange: (busy: boolean) => void, showTitle: boolean) => React.ReactNode;
+  login: (previous: () => void, onBusyChange: (busy: boolean) => void) => React.ReactNode;
   onSaved: () => Promise<void>;
   authorization?: boolean;
   message?: string;
@@ -46,7 +46,7 @@ export function SetupFlow({ config, navigation, login, onSaved, authorization = 
       : <section className={`supabase-config setup flow-login ${mode}`} aria-label="注册 / 登录">
         <ConfigurationModes mode={mode} busy={busy} onChange={changeMode} />
         <ConfigurationSteps quick={mode === 'quick'} step={3} completed={3} busy={busy} onSelect={(step) => { if (step < 3) navigation.navigate(true, step); }} />
-        {login(() => navigation.navigate(true), setBusy, mode === 'guided')}
+        {login(() => navigation.navigate(true), setBusy)}
         {message ? <p role="alert">{message}</p> : null}
       </section>}
   </PageShell>;

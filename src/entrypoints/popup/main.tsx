@@ -224,6 +224,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   const diff = React.useMemo(() => calculateTabDiff(record?.content.tabs ?? [], tabs), [record?.content.tabs, tabs]);
   const counts = { added: diff.added.length, removed: diff.removed.length, updated: diff.updated.length };
   const totalChanges = counts.added + counts.removed + counts.updated;
+  const reordered = totalChanges === 0 && record?.content.tabs.some(tab => tabs[tab.position]?.url !== tab.url);
   const availableKinds = (Object.keys(CHANGE_LABELS) as TabChangeKind[]).filter((kind) => counts[kind] > 0);
 
   React.useEffect(() => {
@@ -386,7 +387,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
         </header>
         <nav className="change-tabs" aria-label="变更分类">
           {availableKinds.map((kind) => (
-            <button key={kind} className={activeKind === kind ? 'active' : ''} onClick={() => setActiveKind(kind)}>
+            <button key={kind} aria-pressed={activeKind === kind} className={activeKind === kind ? 'active' : ''} onClick={() => setActiveKind(kind)}>
               {CHANGE_LABELS[kind]} <span>{counts[kind]}</span>
             </button>
           ))}
@@ -488,7 +489,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
         {isBound ? !logicalTabsReady ? (
           <div className="unchanged-state">当前窗口含异常标签页，保存已禁用。可从已保存版本恢复到新窗口，当前窗口会保留。</div>
         ) : totalChanges === 0 ? (
-          <div className="unchanged-state"><span>✓</span> 当前窗口与上次保存一致</div>
+          <div className="unchanged-state"><span aria-hidden="true">{reordered ? '↕' : '✓'}</span> {reordered ? '标签页顺序已变化' : '当前窗口与上次保存一致'}</div>
         ) : (
           <section className="save-preview">
             <button className="view-changes" onClick={() => { setActiveKind(availableKinds[0] ?? 'added'); setPage('details'); }}>
@@ -496,6 +497,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
               <span className="change-row-counts">
                 {counts.added > 0 && <span className="tab-delta added" aria-label={`新增 ${counts.added} 个标签页`}>+{counts.added}</span>}
                 {counts.removed > 0 && <span className="tab-delta removed" aria-label={`移除 ${counts.removed} 个标签页`}>−{counts.removed}</span>}
+                {counts.updated > 0 && <span className="tab-delta updated">更新 {counts.updated}</span>}
               </span>
               <span className="change-row-arrow" aria-hidden="true">›</span>
             </button>

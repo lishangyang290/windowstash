@@ -1,5 +1,5 @@
 import React from 'react';
-import { ConfigurationSteps } from './ConfigurationSteps';
+import { ConfigurationSteps, setupSteps } from './ConfigurationSteps';
 import { ConfigurationModes } from './ConfigurationModes';
 import { FlowFooter } from './FlowFooter';
 import { SuccessToast } from './SuccessToast';
@@ -58,6 +58,7 @@ export function SupabaseConfigForm({ initialConfig, setup, settings = false, aut
   const [completed, setCompleted] = React.useState(draft?.completed ?? initialStep ?? 0);
   const [fieldErrors, setFieldErrors] = React.useState<Partial<Record<'url' | 'key', string>>>({});
   const [step, setStep] = React.useState(initialStep ?? draft?.step ?? 0);
+  const sqlDialog = React.useRef<HTMLDialogElement>(null);
   const [copyMessage, setCopyMessage] = React.useState('');
   const [copySuccess, setCopySuccess] = React.useState(false);
   const [copyNotice, setCopyNotice] = React.useState(0);
@@ -119,12 +120,14 @@ export function SupabaseConfigForm({ initialConfig, setup, settings = false, aut
   async function copySchema() {
     try {
       await navigator.clipboard.writeText(schema);
+      if (sqlDialog.current?.open) sqlDialog.current.close();
       setCopyMessage('初始化代码已复制，回到 SQL Editor 粘贴并运行。');
       setCopySuccess(true);
       setCopyNotice((value) => value + 1);
     } catch {
       setCopySuccess(false);
-      setCopyMessage('无法复制，请直接选择下方代码并手动复制。');
+      setCopyMessage('无法自动复制，请点击下方代码全选，再手动复制。');
+      if (!sqlDialog.current?.open) sqlDialog.current?.showModal();
     }
   }
 
@@ -136,6 +139,7 @@ export function SupabaseConfigForm({ initialConfig, setup, settings = false, aut
 
   const guided = !settings && mode === 'guided';
   const showFields = !guided || step >= 2;
+  const sqlPreview = guided && step === 1 && <pre className="config-sql-preview" tabIndex={0} aria-label="初始化 SQL 代码"><code>{schema}</code></pre>;
 
   const fields = [
     { name: 'Project URL', field: 'url', title: '获取 Project URL', help: '在 Project Overview → Copy → Project URL 中复制。' },
@@ -148,62 +152,70 @@ export function SupabaseConfigForm({ initialConfig, setup, settings = false, aut
       {copyMessage && copySuccess ? <SuccessToast key={copyNotice} message={copyMessage} onDismiss={() => setCopyMessage('')} /> : null}
       {onCancel && !setup ? <button className="config-close" disabled={busy !== null} onClick={onCancel} aria-label="关闭 Supabase 设置">×</button> : null}
       {settings ? <header className="config-heading"><h2>数据存储</h2><p>修改 Supabase 配置。更换项目后将切换 Workspace 数据，原项目的数据和未同步记录会保留。</p></header> : null}
-      {!settings && (!setup || authorization) ? <header className="config-heading">
-        {!setup ? <div className="config-title-row"><a className="config-full-guide" href={browser.runtime.getURL('/开始使用.html')} target="_blank" rel="noopener noreferrer">查看完整教程 ↗</a></div> : null}
-        {authorization ? <p>完成配置后，继续当前 Companion 登录。</p> : null}
-      </header> : null}
       {!settings ? <><ConfigurationModes mode={mode} busy={busy !== null} onChange={(next) => { if (onModeChange) onModeChange(next); else setLocalMode(next); }} />
       <ConfigurationSteps quick={!guided} step={guided ? step : 2} completed={completed} canLogin={isVerified} busy={busy !== null} onSelect={(index) => { if (index === 3) void continueToLogin(); else { setStep(index); setMessage(''); } }} /></> : null}
-      {guided ? <>
-        <article className="config-guide" aria-labelledby={`${id}-step`}>
-          <div className={step === 2 ? 'config-connection-heading' : undefined}>
-            <div><h3 id={`${id}-step`}>{['创建 Supabase 项目', '初始化数据库', '连接 Supabase'][step]}</h3>
-              {step === 2 ? <p>从同一个 Supabase 项目获取以下两项信息，然后验证并保存。</p> : null}
+      <div className="setup-content" key={guided ? step : 'quick'}>
+        {setup && !guided && <div className="config-guide"><h3>连接 Supabase</h3><p>使用已初始化的项目。首次使用可切换到「分步引导」。</p></div>}
+        {!settings && (!setup || authorization) ? <header className="config-heading">
+          {!setup ? <div className="config-title-row"><a className="config-full-guide" href={browser.runtime.getURL('/开始使用.html')} target="_blank" rel="noopener noreferrer">查看完整教程 ↗</a></div> : null}
+          {authorization ? <p>完成配置后，继续当前 Companion 登录。</p> : null}
+        </header> : null}
+        {guided ? <>
+          <article className="config-guide" aria-labelledby={`${id}-step`}>
+            <div className="config-connection-heading">
+              <div><h3 id={`${id}-step`}>{step === 0 ? '创建 Supabase 项目' : setupSteps[step]}</h3>
+                {step === 0 && <p>登录 Supabase，点击 <strong>New project</strong>，按下表填写。</p>}
+                {step === 2 && <p>从同一个 Supabase 项目获取以下两项信息，然后验证并保存。</p>}
+              </div>
+              {step === 1 ? <div className="config-sql-actions">
+                <button className="button" onClick={() => void copySchema()}>复制初始化 SQL</button>
+                <button className="button" aria-haspopup="dialog" onClick={() => sqlDialog.current?.showModal()}>放大查看</button>
+                <a className="config-external" href="https://supabase.com/dashboard/project/_/sql/new" target="_blank" rel="noopener noreferrer">打开 SQL Editor ↗</a>
+              </div> : <a className="button config-external" href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">打开 Supabase ↗</a>}
             </div>
-            {step === 2 ? <a className="button config-external" href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">打开 Supabase ↗</a> : null}
-          </div>
-          {step === 0 ? <>
-            <p>为 WindowStash 创建一个用于保存工作区的数据库，只需设置一次。</p>
-            <div className="config-task-action"><p>登录 Supabase，点击 <strong>New project</strong>，项目名称填写 <strong>WindowStash</strong>。</p><a className="button config-external" href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">打开 Supabase ↗</a></div>
-            <div className="config-help"><h4>创建项目时，各项怎么填写？</h4>
-              <p>生成 Database password 并保存到密码管理器。它用于管理数据库，与之后的 WindowStash 登录密码不同。</p>
+            {step === 0 ? <>
               <table className="config-security"><tbody>{projectSettings.map(([name, value]) => <tr key={name}><th scope="row">{name}</th><td>{value}</td></tr>)}</tbody></table>
+              <p className="config-step-note">请单独保存数据库密码，登录 WindowStash 时另设密码。点击 <strong>Create new project</strong>，待项目就绪后继续。</p>
+            </> : step === 1 ? <>
+              <p>仅用于新项目。在 SQL Editor 新建查询，粘贴下方完整代码，点击 <strong>Run</strong>，确认执行成功后再继续。</p>
+              {sqlPreview}
+              <dialog className="config-code" ref={sqlDialog} aria-labelledby={`${id}-sql`}>
+                <header>
+                  <h3 id={`${id}-sql`}>初始化 SQL</h3>
+                  <button className="button" onClick={() => void copySchema()}>复制全部</button>
+                  <button className="close-button" aria-label="关闭 SQL 预览" onClick={() => sqlDialog.current?.close()}>×</button>
+                </header>
+                {copyMessage && !copySuccess && <p className="config-copy-feedback" role="alert">{copyMessage}</p>}
+                {sqlPreview}
+              </dialog>
+            </> : null}
+          </article>
+        </> : null}
+        {showFields ? <div className="config-fields">
+          {fields.map((field, index) => <section className="config-field-task" key={field.field} aria-labelledby={`${id}-${field.field}-task`}>
+            <div className="config-task-heading config-field-heading">
+              <h4 id={`${id}-${field.field}-task`}>{settings ? field.name : `${index + 1}. ${field.title}`}</h4>
+              <p className="config-field-help">{field.help}</p>
             </div>
-            <p className="config-step-note">点击 Create new project，等待项目后台准备好，再进入下一步。</p>
-          </> : step === 1 ? <>
-            <p>为新创建的空数据库建立工作区数据表和用户数据保护规则。</p>
-            <div className="config-task-action"><div><h4>复制代码，在 SQL Editor 运行</h4><p>新建查询，完整粘贴代码，然后点击 <strong>Run</strong>。</p></div><div className="config-sql-actions"><button className="button" onClick={() => void copySchema()}>复制初始化 SQL</button><a className="config-external" href="https://supabase.com/dashboard/project/_/sql/new" target="_blank" rel="noopener noreferrer">打开 SQL Editor ↗</a></div></div>
-            {copyMessage && !copySuccess ? <p className="config-copy-feedback" role="alert">{copyMessage}</p> : null}
-            <div className="config-code"><pre><code>{schema}</code></pre></div>
-            <p className="config-step-note">看到执行成功且没有错误后继续。复制代码不代表数据库已初始化。</p>
-          </> : null}
-        </article>
-      </> : null}
-      {showFields ? <div className="config-fields">
-        {fields.map((field, index) => <section className="config-field-task" key={field.field} aria-labelledby={`${id}-${field.field}-task`}>
-          <div className="config-task-heading config-field-heading">
-            <h4 id={`${id}-${field.field}-task`}>{settings ? field.name : `${index + 1}. ${field.title}`}</h4>
-            <p className="config-field-help">{field.help}</p>
-          </div>
-          <label className="sr-only" id={`${id}-${field.field}-label`} htmlFor={`${id}-${field.field}`}>{field.name}</label>
-          {field.field === 'url' ? <input id={`${id}-url`} type="url" value={url} disabled={busy !== null} aria-invalid={!!fieldErrors.url} aria-describedby={fieldErrors.url ? `${id}-url-error` : undefined} onChange={(event) => update(setUrl, event.target.value)} placeholder="https://your-project.supabase.co" autoFocus={setup && !guided} spellCheck={false} autoComplete="off" />
-            : <VisibilityToggleInput id={`${id}-key`} value={publishableKey} disabled={busy !== null} aria-invalid={!!fieldErrors.key} aria-describedby={fieldErrors.key ? `${id}-key-error` : undefined} onChange={(value) => update(setPublishableKey, value)} showLabel="显示 Publishable Key" hideLabel="隐藏 Publishable Key" placeholder="sb_publishable_…" spellCheck={false} autoComplete="off" />}
-          {fieldErrors[field.field as 'url' | 'key'] ? <p className="config-field-error" id={`${id}-${field.field}-error`} role="alert">{fieldErrors[field.field as 'url' | 'key']}</p> : null}
-        </section>)}
-        <div className="config-connection-check">
-          {busy === 'test' ? <p className="config-feedback" role="status">正在验证项目连接，请允许 Chrome 访问此项目。</p> : null}
-          <button className={`button config-verify-button${isVerified ? ' config-verify-success' : ''}`} disabled={busy !== null || isVerified} aria-busy={busy === 'test'} onClick={() => void verifyConnection()}>{busy === 'test' ? '正在验证…' : isVerified ? '验证成功' : '验证连接'}</button>
-        </div>
-      </div> : null}
+            <label className="sr-only" id={`${id}-${field.field}-label`} htmlFor={`${id}-${field.field}`}>{field.name}</label>
+            {field.field === 'url' ? <input id={`${id}-url`} type="url" value={url} disabled={busy !== null} aria-invalid={!!fieldErrors.url} aria-describedby={fieldErrors.url ? `${id}-url-error` : undefined} onChange={(event) => update(setUrl, event.target.value)} placeholder="https://your-project.supabase.co" autoFocus={setup && !guided} spellCheck={false} autoComplete="off" />
+              : <VisibilityToggleInput id={`${id}-key`} value={publishableKey} disabled={busy !== null} aria-invalid={!!fieldErrors.key} aria-describedby={fieldErrors.key ? `${id}-key-error` : undefined} onChange={(value) => update(setPublishableKey, value)} showLabel="显示 Publishable Key" hideLabel="隐藏 Publishable Key" placeholder="sb_publishable_…" spellCheck={false} autoComplete="off" />}
+            {fieldErrors[field.field as 'url' | 'key'] ? <p className="config-field-error" id={`${id}-${field.field}-error`} role="alert">{fieldErrors[field.field as 'url' | 'key']}</p> : null}
+          </section>)}
+        </div> : null}
+      </div>
       <FlowFooter inline={settings}>
         {message ? <p className="config-message" role="alert">{message}</p> : null}
         {busy === 'save' ? <p className="config-feedback" role="status">正在保存配置…</p> : null}
         <div className="config-footer-row">
-          {showFields && !busy ? <p className={isVerified ? 'config-verify-feedback' : 'config-footer-hint'} role={isVerified ? 'status' : undefined}>{isVerified ? (settings ? '连接验证成功，可以保存。' : '连接验证成功，可以继续。') : settings ? '修改配置后请重新验证连接。' : '验证成功后继续注册或登录。连接验证不代替数据库初始化。'}</p> : null}
-        <div className="config-footer-actions">
-          {guided && step > 0 ? <button className="button" disabled={busy !== null} onClick={() => { setStep(step - 1); setMessage(''); }}>上一步</button> : null}
-          {guided && step < 2 ? <button className="button button-primary" onClick={next}>{['项目已创建，下一步', '已运行 SQL，下一步'][step]}</button> : <button className="button button-primary" disabled={busy !== null || !isVerified} aria-busy={busy === 'save'} onClick={() => void continueToLogin()}>{busy === 'save' ? '正在保存…' : settings ? '保存配置' : '下一步'}</button>}
-        </div>
+          {guided && step > 0 ? <button className="button" disabled={busy !== null} onClick={() => { setStep(step - 1); setMessage(''); }}>上一步 · {setupSteps[step - 1]}</button> : null}
+          {showFields && <div className="config-connection-check">
+            {busy === 'test' ? <p className="config-feedback" role="status">正在验证项目连接，请允许 Chrome 访问此项目。</p> : null}
+            <button className={`button config-verify-button${isVerified ? ' config-verify-success' : ''}`} disabled={busy !== null || isVerified} aria-busy={busy === 'test'} onClick={() => void verifyConnection()}>{busy === 'test' ? '正在验证…' : isVerified ? '验证成功' : '验证连接'}</button>
+          </div>}
+          <div className="config-footer-actions">
+            {guided && step < 2 ? <button className="button button-primary" onClick={next}>下一步 · {setupSteps[step + 1]}</button> : <button className="button button-primary" disabled={busy !== null || !isVerified} aria-busy={busy === 'save'} onClick={() => void continueToLogin()}>{busy === 'save' ? '正在保存…' : settings ? '保存配置' : `下一步 · ${setupSteps[3]}`}</button>}
+          </div>
         </div>
       </FlowFooter>
       {developmentDefault ? <div className="config-secondary">

@@ -6,6 +6,8 @@ import { ShortcutSettings } from '@/components/ShortcutSettings';
 import { SetupFlow, useSetupNavigation } from '@/components/SetupFlow';
 import { FlowFooter } from '@/components/FlowFooter';
 import { PageShell } from '@/components/PageShell';
+import { WorkspaceMark } from '../../../shared/WorkspaceMark';
+import { SyncBadge } from '@/components/SyncBadge';
 import { EmailInput } from '@/components/EmailInput';
 import { CompanionLogin } from '@/components/CompanionLogin';
 import React from 'react';
@@ -80,15 +82,21 @@ function TabFavicon({ tab }: { tab: StoredTab }) {
   </span>;
 }
 
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const ref = React.useRef<HTMLDialogElement>(null);
+  React.useLayoutEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal?.();
+    return () => dialog.close?.();
+  }, []);
+  return <dialog ref={ref} className="modal-layer" aria-label={title} onCancel={onClose}
+    onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>{children}</dialog>;
+}
+
 function TabOverview({ record, onClose }: { record: WorkspaceLocalRecord; onClose: () => void }) {
   const { content } = record;
   const [error, setError] = React.useState('');
 
-  React.useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
-    window.addEventListener('keydown', closeOnEscape);
-    return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [onClose]);
 
   async function openTab(url: string) {
     setError('');
@@ -101,8 +109,8 @@ function TabOverview({ record, onClose }: { record: WorkspaceLocalRecord; onClos
   }
 
   return (
-    <div className="overview-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className="tab-overview" role="dialog" aria-modal="true" aria-labelledby="overview-title">
+    <Modal title={content.name} onClose={onClose}>
+      <section className="tab-overview">
         <header className="overview-header">
           <div><h2 id="overview-title">{content.name}</h2><p>{error || `${content.tabs.length} 个标签页`}</p></div>
           <button className="overview-close" onClick={onClose} aria-label="关闭标签页速览">×</button>
@@ -116,7 +124,7 @@ function TabOverview({ record, onClose }: { record: WorkspaceLocalRecord; onClos
           ))}
         </div>
       </section>
-    </div>
+    </Modal>
   );
 }
 
@@ -140,7 +148,6 @@ function PasswordField({ label, value, onChange, autoComplete, disabled }: {
 function AccountDialog({
   companion = false,
   flow = false,
-  showTitle = true,
   onPrevious,
   onBusyChange,
   session,
@@ -150,7 +157,6 @@ function AccountDialog({
 }: {
   companion?: boolean;
   flow?: boolean;
-  showTitle?: boolean;
   onPrevious?: () => void;
   onBusyChange?: (busy: boolean) => void;
   session: Session | null;
@@ -221,11 +227,11 @@ function AccountDialog({
     }
   }
 
+  const accountSwitch = <p className="auth-switch">{authMode === 'login' ? '还没有账号？' : '已有账号？'}<button type="button" disabled={busy} onClick={() => { setAuthMode((mode) => mode === 'login' ? 'register' : 'login'); setPassword(''); setRegistrationConfirmPassword(''); setMessage(''); }}>{authMode === 'login' ? '注册' : '登录'}</button></p>;
   return (
-    <div className={flow ? "flow-account" : "dialog-backdrop"} onMouseDown={(event) => !flow && event.target === event.currentTarget && onClose()}>
+    <div className={flow ? "flow-account" : undefined}>
       {success && !flow ? companion ? <p className="authorization-feedback" role="status">{success}</p> : <SuccessToast message={success} onDismiss={() => setSuccess('')} /> : null}
-      <section className={flow ? "flow-account-content" : "dialog"} role={companion ? undefined : 'dialog'} aria-modal={companion ? undefined : true} aria-labelledby={flow && !showTitle ? undefined : "account-title"} aria-label={flow && !showTitle ? (authMode === 'login' ? '登录' : '注册') : undefined}>
-        {flow && showTitle && <div className="config-guide"><h3 id="account-title">{authMode === 'login' ? '登录' : '注册'}</h3></div>}
+      <section className={flow ? "flow-account-content" : "dialog"} aria-labelledby="account-title">
         {/* Companion 的详细说明暂时隐藏，管理器原有弹窗保持显示。 */}
         {!companion && <div className="dialog-head">
           <div><h2 id="account-title">{session ? '修改密码' : companion ? authMode === 'login' ? '登录到 Companion' : '创建账号' : authMode === 'login' ? '登录' : '注册'}</h2><p>{session ? '修改当前 WindowStash 账号的登录密码。' : companion ? authMode === 'login' ? '使用 WindowStash 账号登录，继续桌面端授权。' : '创建账号后，继续登录 Companion。' : authMode === 'login' ? '登录后可在其他设备使用已保存的窗口。' : '创建用于 WindowStash 同步的账号。'}</p></div>
@@ -247,6 +253,7 @@ function AccountDialog({
           </div>
         ) : (
           <form id={formId} className="auth-form" noValidate onSubmit={(event) => { event.preventDefault(); void auth(); }}>
+            {flow && <div className="account-heading config-guide"><h3 id="account-title">{authMode === 'login' ? '登录' : '注册'}</h3>{accountSwitch}</div>}
             <label className="field"><span className={companion && !flow ? 'sr-only' : undefined}>邮箱</span>{companion ? <EmailInput value={email} onChange={setEmail} /> : <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />}</label>
             <label className="field"><span className={companion && !flow ? 'sr-only' : undefined}>密码</span><VisibilityToggleInput placeholder={companion ? '输入密码' : undefined} value={password} onChange={setPassword} autoComplete={authMode === 'login' ? 'current-password' : 'new-password'} /></label>
             {authMode === 'register' ? <>
@@ -254,7 +261,7 @@ function AccountDialog({
               <div className="password-requirements"><strong>密码需要：</strong><ul>{PASSWORD_REQUIREMENTS.map(({ label, test }) => { const met = test(password); return <li className={met ? 'met' : ''} key={label}><span>{met ? '✓' : '○'}</span>{label}</li>; })}</ul></div>
             </> : null}
             {!flow ? <button className="button button-primary" aria-busy={companion ? busy : undefined} disabled={busy || !email || !password || (authMode === 'register' && !registrationConfirmPassword)}>{busy ? authMode === 'login' ? '正在登录…' : '正在注册…' : authMode === 'login' ? '登录' : '注册'}</button> : null}
-            <p className="auth-switch">{authMode === 'login' ? '还没有账号？' : '已有账号？'}<button type="button" onClick={() => { setAuthMode((mode) => mode === 'login' ? 'register' : 'login'); setPassword(''); setRegistrationConfirmPassword(''); setMessage(''); }}>{authMode === 'login' ? '注册' : '登录'}</button></p>
+            {!flow && accountSwitch}
           </form>
         )}
         {!flow && message ? <p className="dialog-message" role="alert">{message}</p> : null}
@@ -262,7 +269,7 @@ function AccountDialog({
           {message ? <p className="config-message" role="alert">{message}</p> : null}
           {success ? <p className="config-feedback" role="status">{success}</p> : null}
           <div className="config-footer-actions">
-            <button className="button" disabled={busy} onClick={onPrevious}>上一步</button>
+            <button className="button" disabled={busy} onClick={onPrevious}>上一步 · 连接 Supabase</button>
             <button className="button button-primary" type="submit" form={formId} aria-busy={busy} disabled={busy || !email || !password || (authMode === 'register' && !registrationConfirmPassword)}>{busy ? authMode === 'login' ? '正在登录…' : '正在注册…' : authMode === 'login' ? '登录' : '注册'}</button>
           </div>
         </FlowFooter> : null}
@@ -331,7 +338,7 @@ function WorkspaceRow({ record, recoveryMode, onRefresh, onDeleted }: { record: 
     <article className="workspace-row">
       <div className="workspace-row-main">
         <div className="workspace-leading">
-          <div className="workspace-icon" aria-hidden="true">{content.name.slice(0, 1).toUpperCase()}</div>
+          <WorkspaceMark workspaceId={content.id} />
           <div className="workspace-copy">
             {editing ? (
               <input
@@ -347,14 +354,18 @@ function WorkspaceRow({ record, recoveryMode, onRefresh, onDeleted }: { record: 
                 aria-label="Workspace 名称"
               />
             ) : <button className="workspace-name" disabled={Boolean(busy)} onClick={() => setEditing(true)} title="点击重命名">{content.name}</button>}
-            <p className="workspace-meta">{content.tabs.length} 个标签页 · {formatSavedAt(content.updatedAt)} 保存</p>
+            <p className="workspace-meta">{content.tabs.length} 个标签页 · {formatSavedAt(content.updatedAt)} 保存{record.sync.syncStatus !== 'synced' && <SyncBadge status={record.sync.syncStatus} />}</p>
             {error && <span className="row-error" role="alert">{error}</span>}
           </div>
         </div>
         <div className="workspace-actions">
           <button className="overview-button" onClick={() => setOverviewOpen(true)}>查看标签页</button>
           <button className="open-button" disabled={Boolean(busy)} onClick={() => void run(() => browser.runtime.sendMessage(openMessage).then(() => undefined), 'open')}>{busy === 'open' ? '正在恢复…' : recoveryMode ? '从保存版本恢复' : '打开'}</button>
-          <div className="more-wrap">
+          <div className="more-wrap" onBlur={event => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setMenuOpen(false);
+          }} onKeyDown={event => {
+            if (event.key === 'Escape') { setMenuOpen(false); menuButton.current?.focus(); }
+          }}>
             <button ref={menuButton} className="more-button" aria-label={`更多操作：${content.name}`} aria-expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}>•••</button>
             {menuOpen && <div className="more-menu">
               <button onClick={() => void run(() => updateWorkspace(content.id, { status: archived ? 'active' : 'archived' }, record.accountStorageKey))}>{archived ? '取消归档' : '归档'}</button>
@@ -498,25 +509,32 @@ function Dashboard({ session, config, recoveryMode, onAuthChanged, onSignedOut }
     : '云端暂未同步，数据已保存在本机。';
 
   return (
-    <PageShell manager>
+    <PageShell manager actions={
+      <div className="header-actions">
+        <button className="header-sync-button" onClick={() => setConfigOpen(true)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.65"><ellipse cx="12" cy="5.5" rx="8" ry="3.5"/><path d="M4 5.5v13a8 3.5 0 0 0 16 0v-13M4 12a8 3.5 0 0 0 16 0"/></svg>
+          数据存储</button>
+        <div className="account-wrap" onKeyDown={event => {
+          if (event.key === 'Escape') { setAccountMenuOpen(false); event.currentTarget.querySelector('button')?.focus(); }
+        }} onBlur={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setAccountMenuOpen(false); }}>
+          <button className="account-button" aria-haspopup={session ? 'menu' : undefined} aria-expanded={session ? accountMenuOpen : undefined} onClick={() => session ? setAccountMenuOpen((open) => !open) : setAccountOpen(true)}><span className="avatar">{session?.user.email?.[0]?.toUpperCase() ?? '?'}</span><span title={session?.user.email}>{session?.user.email ?? '登录'}</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m6 9 6 6 6-6" /></svg></button>
+          {session && accountMenuOpen && <div className="account-menu" role="menu">
+            <ShortcutSettings onOpened={() => setAccountMenuOpen(false)} />
+            <button role="menuitem" onClick={event => { event.currentTarget.closest('.account-wrap')?.querySelector('button')?.focus(); setAccountMenuOpen(false); setAccountOpen(true); }}>修改密码</button>
+            <button role="menuitem" onClick={() => { setAccountMenuOpen(false); void browser.tabs.create({ url: browser.runtime.getURL('/diagnostics.html') }); }}>诊断与反馈</button>
+            <button role="menuitem" onClick={() => void logout()}>退出登录</button>
+          </div>}
+        </div>
+      </div>
+    }>
       <main className="dashboard">
         <header className="dashboard-heading">
-          <label className="search-wrap"><span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg></span><span className="sr-only">搜索工作区</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索工作区" /></label>
-          <div className="header-actions">
-            <button className="header-sync-button" disabled={manualSyncState === 'syncing'} onClick={() => void syncNow()}>
-              {manualSyncState === 'syncing' ? '正在同步…' : manualSyncState === 'failed' ? '重试同步' : '立即同步'}
-            </button>
-            <button className="header-sync-button" onClick={() => setConfigOpen(true)}>数据存储</button>
-            <div className="account-wrap" onBlur={(event) => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setAccountMenuOpen(false); }}>
-              <button className="account-button" aria-haspopup={session ? 'menu' : undefined} aria-expanded={session ? accountMenuOpen : undefined} onClick={() => session ? setAccountMenuOpen((open) => !open) : setAccountOpen(true)}><span className="avatar">{session?.user.email?.[0]?.toUpperCase() ?? '?'}</span><span title={session?.user.email}>{session?.user.email ?? '登录'}</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m6 9 6 6 6-6" /></svg></button>
-              {session && accountMenuOpen && <div className="account-menu" role="menu">
-                <ShortcutSettings onOpened={() => setAccountMenuOpen(false)} />
-                <button role="menuitem" onClick={() => { setAccountMenuOpen(false); setAccountOpen(true); }}>修改密码</button>
-                <button role="menuitem" onClick={() => { setAccountMenuOpen(false); void browser.tabs.create({ url: browser.runtime.getURL('/diagnostics.html') }); }}>诊断与反馈</button>
-                <button role="menuitem" onClick={() => void logout()}>退出登录</button>
-              </div>}
-            </div>
-          </div>
+          <h1>工作区</h1>
+          <label className="search-wrap"><span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></svg></span><span className="sr-only">搜索工作区</span><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索工作区" /></label>
+          <button className="header-sync-button" disabled={manualSyncState === 'syncing'} onClick={() => void syncNow()}>
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d="M20 4v6h-6M4 20v-6h6M4 10a8.2 8.2 0 0 1 15.9-1M20 14a8.2 8.2 0 0 1-15.9 1"/></svg>
+            {manualSyncState === 'syncing' ? '正在同步…' : manualSyncState === 'failed' ? '重试同步' : '立即同步'}
+          </button>
         </header>
 
         {recoveryMode && <div className="notices"><div className="quiet-notice"><span aria-hidden="true">↗</span><p>选择一个已保存工作区恢复到新窗口；当前异常窗口会保留。</p></div></div>}
@@ -535,21 +553,21 @@ function Dashboard({ session, config, recoveryMode, onAuthChanged, onSignedOut }
         {issuesOpen && <SyncIssues records={conflicts} onRefresh={refresh} onClose={() => setIssuesOpen(false)} />}
 
         <nav className="filterbar" aria-label="工作区筛选">
-          <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>全部 <span>{normalRecords.length}</span></button>
-          <button className={filter === 'archived' ? 'active' : ''} onClick={() => setFilter('archived')}>已归档 <span>{archivedRecords.length}</span></button>
+          <button aria-pressed={filter === 'all'} className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>全部 <span>{normalRecords.length}</span></button>
+          <button aria-pressed={filter === 'archived'} className={filter === 'archived' ? 'active' : ''} onClick={() => setFilter('archived')}>已归档 <span>{archivedRecords.length}</span></button>
         </nav>
 
         <section className="workspace-list" aria-live="polite">
-          {loading ? <div className="loading-list">{[0, 1, 2].map((item) => <div key={item}><span /><p /><button /></div>)}</div> : filtered.length ? filtered.map((record) => <WorkspaceRow key={record.content.id} record={record} recoveryMode={recoveryMode} onRefresh={refresh} onDeleted={(name) => setDeleted((previous) => ({ name, key: (previous?.key ?? 0) + 1 }))} />) : <div className="empty-state"><div className="empty-icon">□</div><h2>{query ? '没有找到工作区' : filter === 'archived' ? '没有已归档的工作区' : '还没有保存窗口'}</h2><p>{query ? '试试其他名称。' : filter === 'archived' ? '归档的工作区会显示在这里。' : '点击浏览器工具栏中的 WindowStash 开始保存。'}</p></div>}
+          {loading ? <div className="loading-list">{[0, 1, 2].map((item) => <div key={item}><span /><p /><button /></div>)}</div> : filtered.length ? filtered.map((record) => <WorkspaceRow key={record.content.id} record={record} recoveryMode={recoveryMode} onRefresh={refresh} onDeleted={(name) => setDeleted((previous) => ({ name, key: (previous?.key ?? 0) + 1 }))} />) : <div className="empty-state"><WorkspaceMark /><h2>{query ? '没有找到工作区' : filter === 'archived' ? '没有已归档的工作区' : '还没有工作区'}</h2><p>{query ? '试试其他名称。' : filter === 'archived' ? '归档的工作区会显示在这里。' : '点击 Chrome 工具栏里的 WindowStash，选择「保存当前状态」。'}</p></div>}
         </section>
       </main>
       {deleted ? <SuccessToast key={deleted.key} message={`「${deleted.name}」已删除`} onDismiss={() => setDeleted(null)} /> : manualSyncState === 'success' ? <SuccessToast message="已同步到云端" onDismiss={() => setManualSyncState('idle')} /> : null}
-      {configOpen ? <div className="dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfigOpen(false); }}>
-        <div role="dialog" aria-modal="true" aria-label="数据存储">
-          <SupabaseConfigForm settings initialConfig={config} onCancel={() => setConfigOpen(false)} onSaved={() => { setConfigOpen(false); void onAuthChanged(); }} />
-        </div>
-      </div> : null}
-      {accountOpen && <AccountDialog session={session} onClose={() => setAccountOpen(false)} onChanged={authChanged} />}
+      {configOpen && <Modal title="数据存储" onClose={() => setConfigOpen(false)}>
+        <SupabaseConfigForm settings initialConfig={config} onCancel={() => setConfigOpen(false)} onSaved={() => { setConfigOpen(false); void onAuthChanged(); }} />
+      </Modal>}
+      {accountOpen && <Modal title="修改密码" onClose={() => setAccountOpen(false)}>
+        <AccountDialog session={session} onClose={() => setAccountOpen(false)} onChanged={authChanged} />
+      </Modal>}
     </PageShell>
   );
 }
@@ -560,17 +578,17 @@ export function OptionsRoot() {
   const [authNotice, setAuthNotice] = React.useState('');
   const recoveryMode = new URLSearchParams(window.location.search).get('recover') === '1';
   const notice = authNotice ? <SuccessToast key={authNotice} message={authNotice} onDismiss={() => setAuthNotice('')} /> : null;
-  if (!access) return <><PageShell><p role="status">正在检查登录状态…</p></PageShell>{notice}</>;
+  if (!access) return <><PageShell><section className="supabase-config setup setup-check" role="status"><span>正在检查登录状态…</span></section></PageShell>{notice}</>;
   const { config, session } = access;
   if (!config || !session || navigation.editing) return <><SetupFlow config={config} navigation={navigation}
-    login={(previous, onBusyChange, showTitle) => <AccountDialog companion flow showTitle={showTitle} onPrevious={previous} onBusyChange={onBusyChange} session={null} onClose={() => {}} onChanged={refresh} onSignedIn={() => setAuthNotice('登录成功')} />} onSaved={refresh} message={message} />{notice}</>;
+    login={(previous, onBusyChange) => <AccountDialog companion flow onPrevious={previous} onBusyChange={onBusyChange} session={null} onClose={() => {}} onChanged={refresh} onSignedIn={() => setAuthNotice('登录成功')} />} onSaved={refresh} message={message} />{notice}</>;
   return <><div inert={checking}><Dashboard key={`${config.url}\n${config.publishableKey}\n${session.user.id}`} session={session} config={config} recoveryMode={recoveryMode} onAuthChanged={refresh} onSignedOut={() => setAuthNotice('已退出登录')} /></div>{notice}</>;
 }
 
 const authorizationPage = new URLSearchParams(window.location.search).has('companionLogin') || window.location.pathname?.endsWith('/authorize.html');
 if (authorizationPage) document.body.classList.add('authorization-page');
 ReactDOM.createRoot(document.getElementById('root')!).render(authorizationPage
-  ? <CompanionLogin login={(refresh, previous, onBusyChange, showTitle) => <AccountDialog companion flow showTitle={showTitle} onPrevious={previous} onBusyChange={onBusyChange} session={null} onClose={() => void refresh()} onChanged={refresh} />} />
+  ? <CompanionLogin login={(refresh, previous, onBusyChange) => <AccountDialog companion flow onPrevious={previous} onBusyChange={onBusyChange} session={null} onClose={() => void refresh()} onChanged={refresh} />} />
   : <React.StrictMode><OptionsRoot /></React.StrictMode>);
 
 initializeDiagnostics();

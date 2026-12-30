@@ -1,5 +1,6 @@
 import { confirmBrowserLogin, acceptBrowserGrant, beginBrowserLogin, grantIdentity, readBrowserGrant, type BrowserGrant } from './lib/browserAuth';
 import React from 'react';
+import { Loading, WorkspaceSkeleton } from './Loading';
 import { NativeHostStatus } from './NativeHostStatus';
 import type { Session } from '@supabase/supabase-js';
 import { invoke } from '@tauri-apps/api/core';
@@ -7,7 +8,8 @@ import { listen } from '@tauri-apps/api/event';
 import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart';
 import { accountOwner, cache, sortByRecent } from './lib/cache';
 import { chromeBridge } from './lib/chromeBridge';
-import { ChevronIcon, LogoMark, SearchIcon, WorkspaceIcon } from './icons';
+import { ChevronIcon, LogoMark, SearchIcon } from './icons';
+import { WorkspaceMark } from '../../shared/WorkspaceMark';
 import {
   CONNECTION_FAILED,
   getDevelopmentSupabaseConfig,
@@ -187,12 +189,14 @@ export function Launcher({ config, session, onConfigChange, onSignOut, browserLo
   const [chromeOpen, setChromeOpen] = React.useState(false);
   const [view, setView] = React.useState<View>('launcher');
   const [items, setItems] = React.useState<WorkspaceSummary[]>(() => workspaceService.cached());
+  const [initialLoad, setInitialLoad] = React.useState(!items.length);
   const [query, setQuery] = React.useState('');
   const [selected, setSelected] = React.useState(0);
   const [opening, setOpening] = React.useState('');
   const [failedId, setFailedId] = React.useState('');
   const [error, setError] = React.useState('');
   const searchRef = React.useRef<HTMLInputElement>(null);
+  const listRef = React.useRef<HTMLDivElement>(null);
   const refreshRevision = React.useRef(0);
   const refreshTrace = React.useRef<TraceContext | undefined>(undefined);
 
@@ -204,6 +208,7 @@ export function Launcher({ config, session, onConfigChange, onSignOut, browserLo
     try {
       const next = await workspaceService.refresh();
       if (revision !== refreshRevision.current || scope !== cache.currentScope()) return;
+      setInitialLoad(false);
       refreshTrace.current = trace;
       setItems(next);
       syncTrace('ui.refresh.done', { trace, revision, count: next.length, elapsedMs: performance.now() - started });
@@ -211,6 +216,7 @@ export function Launcher({ config, session, onConfigChange, onSignOut, browserLo
     } catch (caught) {
       syncTrace('ui.refresh.failed', { trace, revision, elapsedMs: performance.now() - started });
       if (revision !== refreshRevision.current || scope !== cache.currentScope()) return;
+      setInitialLoad(false);
       if (!cache.workspaces().length) setError(caught instanceof Error ? caught.message : '暂时无法刷新工作区');
     }
   }, []);
@@ -271,10 +277,16 @@ export function Launcher({ config, session, onConfigChange, onSignOut, browserLo
   }
 
   function handleKeys(event: React.KeyboardEvent) {
-    if (event.key === 'ArrowDown') { event.preventDefault(); setSelected((value) => Math.min(filtered.length - 1, value + 1)); }
-    if (event.key === 'ArrowUp') { event.preventDefault(); setSelected((value) => Math.max(0, value - 1)); }
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape') { void invoke('hide_popover'); return; }
+    if (event.target !== searchRef.current || !filtered.length) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = Math.max(0, Math.min(filtered.length - 1, selected + (event.key === 'ArrowDown' ? 1 : -1)));
+      setSelected(next);
+      listRef.current?.children[next]?.scrollIntoView?.({ block: 'nearest' });
+    }
     if (event.key === 'Enter' && filtered[selected]) { event.preventDefault(); void openWorkspace(filtered[selected]); }
-    if (event.key === 'Escape') void invoke('hide_popover');
   }
 
   if (chromeOpen) return <ChromeConnectionPage onBack={() => setChromeOpen(false)} />;
@@ -284,21 +296,22 @@ export function Launcher({ config, session, onConfigChange, onSignOut, browserLo
     <main className="popover-shell" onKeyDown={handleKeys}>
       <header className="launcher-header">
         <div className="brand"><LogoMark /><span>WindowStash</span></div>
-        <label className="search-field"><SearchIcon /><input ref={searchRef} value={query} onChange={(event) => { setQuery(event.target.value); setSelected(0); }} placeholder="搜索工作区..." aria-label="搜索工作区" /></label>
+        <label className="search-field"><SearchIcon /><input ref={searchRef} role="combobox" aria-expanded="true" aria-controls="workspace-options" aria-activedescendant={filtered[selected] ? `workspace-${selected}` : undefined} value={query} onChange={(event) => { setQuery(event.target.value); setSelected(0); if (listRef.current) listRef.current.scrollTop = 0; }} placeholder="搜索工作区..." aria-label="搜索工作区" /></label>
       </header>
       <section className="workspace-section">
-        <div className="section-title"><h1>{query ? '搜索结果' : '最近使用'}</h1><span>{filtered.length}</span></div>
+        <div className="section-title"><h1>{query ? '搜索结果' : '最近使用'}</h1>{!initialLoad && <span>{filtered.length}</span>}</div>
         <ChromeConnectionPanel compact onManage={() => setChromeOpen(true)} />
         {error ? <div className="inline-error" role="alert"><span>{error}</span><button onClick={() => { const failed = items.find((item) => item.id === failedId); if (failed) void openWorkspace(failed); else void refresh(); }}>{failedId ? '重试' : '刷新'}</button></div> : null}
-        <div className="workspace-list" role="listbox" aria-label="工作区">
+        <div className="workspace-list" ref={listRef} id="workspace-options" role="listbox" aria-label="工作区" aria-busy={initialLoad}>
+          {initialLoad && <WorkspaceSkeleton />}
           {filtered.map((item, index) => (
-            <button key={item.id} className={selected === index ? 'workspace-row selected' : 'workspace-row'} role="option" aria-selected={selected === index} onMouseEnter={() => setSelected(index)} onClick={() => void openWorkspace(item)}>
-              <WorkspaceIcon />
+            <button key={item.id} id={`workspace-${index}`} tabIndex={-1} className={selected === index ? 'workspace-row selected' : 'workspace-row'} role="option" aria-selected={selected === index} onMouseMove={() => setSelected(index)} onClick={() => void openWorkspace(item)}>
+              <WorkspaceMark workspaceId={item.id} />
               <span><b>{item.name}</b><small>{item.tabCount} 个标签页</small></span>
               {opening === item.id ? <em>正在打开…</em> : <ChevronIcon />}
             </button>
           ))}
-          {!filtered.length && !error ? <p className="empty-state">{query ? '没有匹配的工作区' : '还没有可打开的工作区'}</p> : null}
+          {!initialLoad && !filtered.length && !error ? <p className="empty-state">{query ? '没有匹配的工作区' : '还没有可打开的工作区'}</p> : null}
         </div>
       </section>
       <footer className="utility-bar">
@@ -349,8 +362,7 @@ function LegacyApp() {
   }
 
   if (config === null) return <SupabaseConfigPanel setup onSaved={setConfig} />;
-  if (config === undefined) return <main className="loading-shell"><LogoMark /><span>WindowStash</span></main>;
-  if (session === undefined) return <main className="loading-shell"><LogoMark /><span>WindowStash</span></main>;
+  if (config === undefined || session === undefined) return <Loading />;
   if (!session) return <Login onSignedIn={setSession} />;
   return <Launcher key={accountOwner(config.url, session.user.id)} config={config} session={session} onConfigChange={setConfig} onSignOut={() => void signOut()} />;
 }
@@ -371,8 +383,8 @@ function BrowserLogin({ externalError = '' }: { externalError?: string }) {
     } catch (caught) { setError(caught instanceof Error ? caught.message : String(caught)); }
     finally { setBusy(false); }
   }
-  if (choose) return <main className="popover-shell chrome-settings-shell"><header className="page-header"><button className="back-button" onClick={() => setChoose(false)}>‹</button><h1>选择浏览器</h1><span /></header><section className="settings-list"><ChromeConnectionPanel /><button className="primary-button" onClick={() => { setChoose(false); void login(); }}>继续登录</button></section></main>;
-  return <main className="auth-shell browser-login-shell"><div className="brand"><LogoMark /><span>WindowStash</span></div><section className="login-form"><h1>登录 WindowStash</h1><p>在浏览器中登录，即可在这里快速打开工作区。</p><button className="primary-button" disabled={busy} onClick={() => void login()}>{busy ? '正在打开浏览器…' : '在浏览器中登录'}</button>{waiting && <p role="status">请在 Chrome 中完成登录，授权后会自动进入。</p>}{(error || externalError) && <p className="form-error" role="alert">{error || externalError}</p>}</section></main>;
+  if (choose) return <main className="popover-shell chrome-settings-shell"><header className="page-header"><button className="back-button" aria-label="返回" onClick={() => setChoose(false)}>‹</button><h1>选择浏览器</h1><span /></header><section className="settings-list"><ChromeConnectionPanel /><button className="primary-button" onClick={() => { setChoose(false); void login(); }}>继续登录</button></section></main>;
+  return <main className="auth-shell browser-login-shell"><div className="brand"><LogoMark /><span>WindowStash</span></div><section className="login-form"><WorkspaceMark /><h1>登录 WindowStash</h1><p>在浏览器中登录，即可在这里快速打开工作区。</p><button className="primary-button" disabled={busy} onClick={() => void login()}>{busy ? '正在打开浏览器…' : '在浏览器中登录'}</button>{waiting && <p role="status">请在 Chrome 中完成登录，授权后会自动进入。</p>}{(error || externalError) && <p className="form-error" role="alert">{error || externalError}</p>}</section></main>;
 }
 
 function AccountApp() {
@@ -419,7 +431,7 @@ function AccountApp() {
     void refresh(); const timer = window.setInterval(() => void refresh(), 2000);
     return () => { stopped = true; window.clearInterval(timer); };
   }, []);
-  if (grant === undefined) return <main className="loading-shell"><LogoMark /><span>WindowStash</span></main>;
+  if (grant === undefined) return <Loading />;
   if (!grant) return legacy ? <LegacyApp /> : <BrowserLogin externalError={error} />;
   const config = { url: grant.config.url, publishableKey: grant.config.publishable_key };
   // Launcher uses only user identity; no refresh token ever reaches the WebView.

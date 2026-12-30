@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { copyFile, readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
 import { describe, expect, it, vi } from 'vitest';
@@ -99,6 +99,7 @@ it('ships the complete initialization through both guide entrances without READM
   try {
     const source = await readFile('public/开始使用.html', 'utf8');
     await generateExtensionGuide('public/开始使用.html', directory);
+    await copyFile('public/icon-128.png', join(directory, 'icon-128.png'));
     const generated = await readFile(join(directory, '开始使用.html'), 'utf8');
     const standalonePath = join(directory, 'release-guide.html');
     execFileSync(process.execPath, ['scripts/generate-release-guide.mjs', directory, standalonePath]);
@@ -114,6 +115,9 @@ it('ships the complete initialization through both guide entrances without READM
       expect(document.querySelector('dialog')).toBeNull();
     }
     expect(generated).toBe(externalizeGuideScript(source).html);
-    expect(externalizeGuideScript(standalone)).toEqual(externalizeGuideScript(source));
+    const icon = await readFile('public/icon-128.png', 'base64');
+    const embedded = `data:image/png;base64,${icon}`;
+    expect(parseHTML(standalone).document.querySelector('.brand img')?.getAttribute('src')).toBe(embedded);
+    expect(externalizeGuideScript(standalone.replace(embedded, './icon-128.png'))).toEqual(externalizeGuideScript(source));
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

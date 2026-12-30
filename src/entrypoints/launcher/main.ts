@@ -3,7 +3,6 @@ import { browser } from 'wxt/browser';
 const status = document.getElementById('status');
 const workspaceId = new URLSearchParams(location.search).get('workspaceId');
 
-document.body.style.cssText = 'margin:0;display:grid;min-height:100vh;place-items:center;background:#fff;color:#52525b;font:13px system-ui,sans-serif';
 
 async function launch() {
   if (!workspaceId) throw new Error('Missing workspace');
@@ -14,4 +13,7 @@ async function launch() {
 
 void launch().catch(() => {
   if (status) status.textContent = '无法打开工作区';
+  const manager = document.querySelector('button')!;
+  manager.hidden = false;
+  manager.onclick = () => location.replace(browser.runtime.getURL('/options.html'));
 });

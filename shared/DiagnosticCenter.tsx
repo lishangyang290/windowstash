@@ -96,6 +96,9 @@ function TraceDetail({ active, bundle, onCopy, onSelect, problem }: {
   const preserveScroll = useRef(false);
   const trace = useMemo(() => evidenceForOperation(bundle, active), [active, bundle]);
   const ordered = [...trace].sort((a,b) => a.timestamp.localeCompare(b.timestamp));
+  const single = ordered.length === 1;
+  const startup = active.event === 'lifecycle.start';
+  const hasSync = trace.some(e => /^(sync|queue|cloud|realtime|conflict|local)\./.test(e.event));
   const position = ordered.findIndex(e => e.id === active.id);
   const start = showAll ? 0 : Math.floor(Math.max(0, position) / 5) * 5;
   const subset = showAll ? ordered : ordered.slice(start, start + 5);
@@ -107,26 +110,33 @@ function TraceDetail({ active, bundle, onCopy, onSelect, problem }: {
     const matched = trace.filter(e => names.includes(e.event) && (name !== '另一设备收到 Realtime 事件' || differentDevice(active, e)));
     return { name, matched };
   });
+  function fields(e: DiagnosticEvent) {
+    const json = JSON.stringify(e, null, 2);
+    return <details className="diag-step-fields" key={e.id}>
+      <summary>查看技术详情</summary>
+      <div className="diag-technical"><pre>{json}</pre><button className="diag-secondary" onClick={() => onCopy(json)}>复制这条记录</button></div>
+    </details>;
+  }
   const seen = observed.filter(x => x.matched.length), unavailable = observed.filter(x => !x.matched.length);
   return <>
     <div className="diag-pane-header diag-trace-header" ref={header}>
-      <div className="diag-detail-title"><h2>{eventLabel(active)}</h2><span className={`diag-result diag-result--${active.result}`}>{stateLabel(active.result)}</span></div>
-      <div className="diag-trace-meta"><span>{componentLabel(active.component)} · {stamp(active.timestamp)}</span><span>关联记录 {position + 1} / {ordered.length}</span></div>
+      <div className="diag-detail-title"><h2>{eventLabel(active)}</h2>{!startup && <span className={`diag-result diag-result--${active.result}`}>{stateLabel(active.result)}</span>}</div>
+      <div className="diag-trace-meta"><span>{componentLabel(active.component)} · {stamp(active.timestamp)}</span>{!single && <span>第 {position + 1} / {ordered.length} 条记录</span>}</div>
       {problem && <p className="diag-trace-context" title={problem}>来源问题：{problem}</p>}
     </div>
     <div className="diag-pane-body">
-      <div className="diag-summary-strip"><div><strong>{trace.length}</strong><span>有证据事件</span></div><div><strong>{seen.length}/{stages.length}</strong><span>有记录阶段</span></div><div><strong>{trace.filter(e=>e.result==='failed').length}</strong><span>失败记录</span></div></div>
+      {startup && <p className="diag-start-note">组件启动时会自动生成这条记录，无需处理。</p>}
       <section className="diag-selected-event" aria-label="当前选中事件详情">
-        <div className="diag-evidence-head"><b>当前选中事件</b><span>与左侧选中行对应</span></div>
         <dl className="diag-detail-pairs">
           {active.workspaceRef && <div><dt>工作区标识</dt><dd><code title={active.workspaceRef}>{active.workspaceRef.slice(0, 8)}</code>（脱敏）</dd></div>}
           {active.cloudVersion && <div><dt>云端版本</dt><dd><code>{active.cloudVersion}</code></dd></div>}
           {active.durationMs !== undefined && <div><dt>执行耗时</dt><dd>{active.durationMs} ms</dd></div>}
           {active.errorCode && <div><dt>错误码</dt><dd>{active.errorCode}</dd></div>}
-          <div><dt>源码位置</dt><dd><code>{active.source}</code></dd></div>
+          {!startup && <div><dt>源码位置</dt><dd><code>{active.source}</code></dd></div>}
         </dl>
       </section>
-      <div className="diag-evidence-head"><b>关联操作时间线</b><span>{showAll || ordered.length <= 5 ? '仅依据明确关联证据' : `当前显示第 ${start + 1}–${start + subset.length} 条`}</span></div>
+      {single ? fields(active) : <>
+      <div className="diag-evidence-head"><b>操作时间线</b><span>{showAll || ordered.length <= 5 ? `共 ${ordered.length} 条记录` : `当前显示第 ${start + 1}–${start + subset.length} 条`}</span></div>
       <ol className="diag-timeline">
         {subset.map(e => <li key={e.id} data-trace-event-id={e.id} aria-current={e.id === active.id ? 'step' : undefined} className={`diag-timeline-${e.result} ${e.id === active.id ? 'diag-timeline-current' : ''}`}>
           <div className="diag-step-card">
@@ -135,19 +145,22 @@ function TraceDetail({ active, bundle, onCopy, onSelect, problem }: {
             <span className="diag-timeline-meta">{timeOnly(e.timestamp)} · {componentLabel(e.component)}{e.durationMs !== undefined ? ` · ${e.durationMs} ms` : ''}</span>
             {e.errorCode && <span className="diag-error-line">错误码：{e.errorCode}</span>}
           </button>
-          <details className="diag-step-fields"><summary>查看此步骤的技术字段</summary><div className="diag-technical"><code>{e.source}</code><pre>{JSON.stringify(e, null, 2)}</pre><button className="diag-secondary" onClick={() => onCopy(JSON.stringify(e, null, 2))}>复制这条记录</button></div></details>
+          {fields(e)}
           </div>
         </li>)}
       </ol>
       {ordered.length > 5 && <button className="diag-secondary diag-wide" onClick={() => setShowAll(v => !v)}>{showAll ? '收起完整过程' : `展开全部 ${ordered.length} 条关联事件`}</button>}
-      <div className="diag-evidence-head diag-evidence-head--stages"><b>关键阶段核对</b><span>未记录 ≠ 未执行</span></div>
+      </>}
+      {(hasSync || seen.length > 0) && <>
+      <div className="diag-evidence-head diag-evidence-head--stages"><b>同步关键阶段核对</b></div>
       <div className="diag-stage-list">{seen.map(({name,matched}) => <div className="diag-stage" key={name}><span className="diag-dot diag-dot--seen"/><span>{name}</span><small>{matched.length} 条证据</small></div>)}</div>
       {!!unavailable.length && <details className="diag-disclosure diag-missing">
         <summary>暂无证据的阶段 <span className="diag-stage-count">{unavailable.length}</span></summary>
         <p className="diag-missing-note">以下阶段缺少可访问的记录，不代表未执行。</p>
         <div className="diag-missing-stages" role="list">{unavailable.map(({name}, index) => <div className="diag-missing-stage" role="listitem" key={name}><span className="diag-stage-index" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span><span>{name}</span></div>)}</div>
       </details>}
-      <div className="diag-note">本地时间与另一台设备可能存在偏差；不能仅凭时间相近推断因果。</div>
+      </>}
+      {ordered.some(e => e.deviceId !== active.deviceId) && <div className="diag-note">不同设备的时钟可能存在偏差，时间相近的事件不一定相关。</div>}
     </div>
   </>;
 }
@@ -281,7 +294,7 @@ export function DiagnosticCenter({ load, enableDetails, save }: { load: (onParti
   ];
   return <main className="diagnostics">
     <header className="diag-header">
-      <div className="diag-heading"><div className="diag-wordmark"><img className="diag-mark" src={logo} alt="" /> WindowStash <span className="diag-slash">/</span> 诊断</div><h1>诊断中心</h1><p>收集并整理故障证据，供开发者或 Codex 分析问题。</p></div>
+      <div className="diag-heading"><div className="diag-wordmark"><img className="diag-mark" src={logo} alt="" /> WindowStash <span className="diag-slash">/</span> 诊断</div><h1>诊断中心</h1><p>查看同步和运行记录。遇到问题时，可导出诊断文件发给开发者。</p></div>
       <div className="diag-actions"><button disabled={busy} className="diag-secondary" onClick={() => void refresh()}>刷新</button>
         <label className="diag-file diag-secondary">导入诊断文件<input type="file" disabled={!!exportStage} accept=".json,application/json" onChange={e => { const revision = accountRevision.current, file = e.target.files?.[0]; if (!file) return; if (file.size > 20 * 1024 * 1024) { setMessage('诊断文件超过 20 MiB'); e.target.value = ''; return; }
           void file.text().then(raw => { if (revision !== accountRevision.current) return; const imported = importBundle(raw); importedEvents.current = [...new Map([...importedEvents.current, ...imported.events].map(event => [event.id, event])).values()].slice(-20_000);
@@ -295,7 +308,7 @@ export function DiagnosticCenter({ load, enableDetails, save }: { load: (onParti
       <button className={view === 'issues' ? 'diag-tab-active' : ''} aria-current={view === 'issues' ? 'page' : undefined} onClick={() => switchView('issues')}>问题线索 <span>{currentIssueCount}</span></button>
       <button className={view === 'events' ? 'diag-tab-active' : ''} aria-current={view === 'events' ? 'page' : undefined} onClick={() => switchView('events')}>事件记录 <span>{events.length}</span></button>
       <button className={view === 'status' ? 'diag-tab-active' : ''} aria-current={view === 'status' ? 'page' : undefined} onClick={() => switchView('status')}>采集状态</button>
-    </nav><div className="diag-toolbar-info">记录范围 {stamp(bundle.range.from)} — {stamp(bundle.range.to)}</div></div>
+    </nav><div className="diag-toolbar-info">{bundle.range.from === bundle.range.to ? (bundle.range.from ? `记录时间 ${stamp(bundle.range.from)}` : '') : `记录范围 ${stamp(bundle.range.from)} — ${stamp(bundle.range.to)}`}</div></div>
     {view === 'issues' && <div className={`diag-workspace ${mobileDetail ? 'diag-show-detail' : ''}`}>
       <section className="diag-list-pane" aria-label="问题线索列表"><div className="diag-pane-intro"><strong>{dispositionLabels[issueState]} · {issues.length}</strong><p>{stateDescriptions[issueState]}</p>
         <div className="diag-issue-states" aria-label="诊断记录分类">
@@ -335,11 +348,11 @@ export function DiagnosticCenter({ load, enableDetails, save }: { load: (onParti
 
         </div>
         <div ref={listRef} className="diag-scroller diag-event-scroll"><table className="diag-event-table"><thead><tr><th>时间</th><th>来源</th><th>事件</th><th title="只表示这一条事件对应阶段的结果，不代表整次同步结果">阶段结果</th></tr></thead><tbody>
-          {visible.map(e => <tr key={e.id} data-event-id={e.id} className={selected?.id===e.id?'diag-current':''} onClick={()=>{setSelectedId(e.id);setMobileDetail(true);}}><td>{timeOnly(e.timestamp)}</td><td>{componentLabel(e.component)}</td><td><button className="diag-event-choice" aria-pressed={selected?.id===e.id}>{eventLabel(e)}</button></td><td><span className={`diag-result diag-result--${e.result}`}>{stateLabel(e.result)}</span></td></tr>)}
+          {visible.map(e => <tr key={e.id} data-event-id={e.id} className={selected?.id===e.id?'diag-current':''} onClick={()=>{setSelectedId(e.id);setMobileDetail(true);}}><td>{timeOnly(e.timestamp)}</td><td>{componentLabel(e.component)}</td><td><button className="diag-event-choice" aria-pressed={selected?.id===e.id}>{eventLabel(e)}</button></td><td><span className={`diag-result diag-result--${e.result}`}>{e.event === 'lifecycle.start' ? '已启动' : stateLabel(e.result)}</span></td></tr>)}
         </tbody></table>{!filtered.length && <div className="diag-empty-small">{reading ? '正在读取事件，请稍候…' : '没有符合条件的事件。'}</div>}</div>
         <div className="diag-pagination"><span>第 {page+1} / {pages} 页 · 共 {filtered.length} 条</span><div><button disabled={page===0} onClick={()=>{setPage(p=>p-1);listRef.current?.scrollTo(0,0);}}>上一页</button><button disabled={page+1>=pages} onClick={()=>{setPage(p=>p+1);listRef.current?.scrollTo(0,0);}}>下一页</button></div></div>
       </section>
-      <aside className="diag-detail-pane" aria-label="操作追踪详情"><button className="diag-back" onClick={() => setMobileDetail(false)}>← 返回事件列表</button>{selected ? <TraceDetail active={selected} bundle={bundle} problem={evidenceScope?.title} onSelect={id => focusEvidence(id, undefined, true)} onCopy={value => void copy(value)} /> : <div className="diag-empty-small">点击左侧事件即可查看对应操作的完整证据。无需滚动到表格底部。</div>}</aside>
+      <aside className="diag-detail-pane" aria-label="操作追踪详情"><button className="diag-back" onClick={() => setMobileDetail(false)}>← 返回事件列表</button>{selected ? <TraceDetail active={selected} bundle={bundle} problem={evidenceScope?.title} onSelect={id => focusEvidence(id, undefined, true)} onCopy={value => void copy(value)} /> : <div className="diag-empty-small">选择一条事件，查看详情。</div>}</aside>
     </div>}
     {view === 'status' && <section className="diag-status-page"><div className="diag-pane-intro"><strong>采集覆盖与最近记录</strong><p>这里只展示最后一次观察到的状态，不能代表组件当前在线，也不能证明另一台设备已完成同步。</p></div><div className="diag-observations">
       {observedStates.map(row => <div key={row.name} className="diag-observation"><div className="diag-observation-label">{row.name}</div><div className="diag-observation-value">{row.value}</div><div className="diag-observation-time">{row.at ? `记录于 ${stamp(row.at)}` : row.detail ?? '没有实时在线证据'}</div></div>)}

@@ -1,0 +1,29 @@
+:root, :host {
+  --ws-font: "Geist", system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ws-ink: #191919;
+  --ws-muted: #616161;
+  --ws-paper: #f6f6f6;
+  --ws-accent: var(--ws-ink);
+  --ws-tint: #efefef;
+  --ws-line: rgb(26 30 40 / 8%);
+  --ws-ease: cubic-bezier(.32,.72,0,1);
+  --ws-edge: inset 0 1px 0 #fff, 0 0 0 1px var(--ws-line), 0 2px 4px #1a1e2808;
+  --ws-frame: inset 0 1px 0 #fff, 0 0 0 1px #171a220b, 0 0 0 5px #171a2206, 0 12px 32px -12px #171a221c;
+  --ws-float: 0 0 0 1px #171a220c, 0 6px 12px -5px #171a220e, 0 20px 54px -14px #171a2228;
+}
+@keyframes ws-rise {
+  from { opacity: 0; transform: translateY(5px) scale(.992); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, a.button):not(:disabled) { transition: scale 110ms var(--ws-ease); }
+  :is(button, a.button):not(:disabled):active { scale: .98; }
+  .account-menu, .more-menu, .diag-select-menu, .email-suggestions { animation: ws-rise .18s var(--ws-ease); }
+  .workspace-list, .authorization-content { animation: ws-rise .2s var(--ws-ease); }
+}
+
+.workspace-mark { flex: none; width: 46px; height: 46px; display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-mark { transition: transform .22s var(--ws-ease); }
+  .workspace-row:hover .workspace-mark { transform: translateY(-1px) rotate(-4deg); }
+}

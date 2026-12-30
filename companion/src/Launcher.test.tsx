@@ -24,6 +24,43 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   container = document.getElementById('root')!; root = createRoot(container);
 });
+
+it('only shows skeleton rows until the first uncached read finishes', async () => {
+  let finish!: (items: WorkspaceSummary[]) => void;
+  state.refresh.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await render();
+  expect(container.querySelector('.skeleton-rows')).not.toBeNull();
+  expect(container.querySelector('.empty-state')).toBeNull();
+  await act(async () => finish([]));
+  expect(container.querySelector('.skeleton-rows')).toBeNull();
+  expect(container.textContent).toContain('还没有可打开的工作区');
+  state.scope = 'B';
+  state.items = [item('Cached')];
+  state.refresh.mockImplementationOnce(() => new Promise(() => {}));
+  await render();
+  expect(container.querySelector('.skeleton-rows')).toBeNull();
+  expect(container.textContent).toContain('Cached');
+});
+
+it('keeps the keyboard selection in view and leaves Enter on settings alone', async () => {
+  state.items = [item('A'), item('B')];
+  state.refresh.mockResolvedValue(state.items);
+  await render();
+  const search = container.querySelector('input')!;
+  const second = container.querySelectorAll('[role=option]')[1];
+  second.scrollIntoView = vi.fn();
+  const press = async (target: Element, key: string) => {
+    const event = Object.assign(new window.Event('keydown', { bubbles: true, cancelable: true }), { key });
+    await act(async () => { target.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await press(search, 'ArrowDown');
+  expect(search.getAttribute('aria-activedescendant')).toBe(second.id);
+  expect(second.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+  const settings = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('设置'))!;
+  expect(await press(settings, 'Enter')).toBe(false);
+  expect(container.querySelector('[role=alert]')).toBeNull();
+});
 afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals(); });
 const render = () => act(async () => root.render(<Launcher key={state.scope} config={{ url: 'https://example.invalid', publishableKey: 'fixture' }} session={{ user: { id: state.scope } } as never} onConfigChange={() => {}} onSignOut={() => {}} />));
 

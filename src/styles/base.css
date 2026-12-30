@@ -1,20 +1,21 @@
+@import '../../shared/visual.css';
 @import './successToast.css';
 
 :root {
-  font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #18181b;
-  background: #f7f7f8;
+  font-family: var(--ws-font);
+  color: var(--ws-ink);
+  background: var(--ws-paper);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --bg: #f7f7f8;
+  --bg: var(--ws-paper);
   --surface: #ffffff;
-  --text: #18181b;
-  --muted: #71717a;
-  --line: #e5e7eb;
+  --text: var(--ws-ink);
+  --muted: var(--ws-muted);
+  --line: var(--ws-line);
   --line-strong: #d4d4d8;
-  --accent: #2563eb;
+  --accent: var(--ws-ink);
   --danger: #dc2626;
-  --success: #0f9f6e;
+  --success: #107451;
 }
 
 * { box-sizing: border-box; }
@@ -22,7 +23,7 @@ body { margin: 0; min-width: 320px; background: var(--bg); }
 button, input, select { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .55; }
-:focus-visible { outline: 2px solid rgba(37, 99, 235, .45); outline-offset: 2px; }
+:focus-visible { outline: 2px solid rgba(25, 25, 25, .6); outline-offset: 2px; }
 
 .brand { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 720; letter-spacing: -.03em; }
 .brand-mark { width: 22px; height: 22px; border-radius: 5px; object-fit: cover; }
@@ -34,10 +35,10 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .field input:hover, .field select:hover, input.control:hover { border-color: #a1a1aa; }
 .button {
   border: 1px solid var(--line-strong); background: var(--surface); color: #27272a; min-height: 38px;
-  border-radius: 7px; padding: 0 14px; font-size: 13px; font-weight: 650; transition: .16s ease;
+  border-radius: 11px; padding: 0 16px; font-size: 14px; font-weight: 550;
 }
 .button:hover:not(:disabled) { background: #f4f4f5; border-color: #a1a1aa; }
-.button-primary { background: #202124; color: white; border-color: #202124; }
+.button-primary { background: var(--ws-ink); color: white; border-color: transparent; border-radius: 999px; box-shadow: inset 0 1px 1px #ffffff24, 0 3px 7px #15182014; }
 .button-primary:hover:not(:disabled) { background: #111113; border-color: #111113; }
 .button-danger { color: var(--danger); }
 .button-quiet { border-color: transparent; background: transparent; color: var(--muted); }
@@ -88,37 +89,29 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .config-modes button { min-width: 0; min-height: 34px; padding: 0 12px; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 550; }
 .config-modes button[aria-pressed="true"] { background: #fff; color: var(--text); }
 .config-modes button:hover { color: var(--text); }
-.config-steps{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:24px;min-width:0}
-.config-steps button{flex:1;display:flex;min-width:0;min-height:44px;gap:9px;align-items:center;justify-content:center;padding:8px 10px;border:1px solid #dcdee2;border-radius:8px;background:#fff;color:#646a73;font-size:12px;font-weight:600;white-space:nowrap;transition:background .15s,border-color .15s,color .15s,box-shadow .15s}
-.config-steps button:hover:not(:disabled){background:#f0f1f3;border-color:#bfc2c9}
-.config-steps button[data-state="current"]{background:#e8e9ed;border-color:#c9cdd3;color:#202124;box-shadow:inset 0 0 0 1px #dbdde1}
-.config-steps button:disabled{cursor:not-allowed;color:#a2a6ad;background:#f4f5f6;border-color:#e8e9ec}
-.config-step-icon{display:grid;place-items:center;color:#656b74;flex:none}
-.config-steps button[data-state="current"] .config-step-icon{color:#25282d}
-.config-steps button:disabled .config-step-icon{color:#adb1b8}
-.config-step-icon svg{width:17px;height:17px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;fill:none}
-.config-step-arrow{display:grid;place-items:center;flex:0 0 15px;color:#aeb2ba}
-.config-step-arrow svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.9}
-.config-step-label{overflow:hidden;text-overflow:ellipsis}
-.config-steps button:disabled{opacity:1}
-.config-steps button:focus-visible{outline:2px solid #77808d;outline-offset:2px}
-@media(max-width:680px){.config-steps{overflow-x:auto;gap:6px;padding-bottom:7px;scrollbar-width:thin}.config-steps button{min-width:122px;flex:0 0 auto;padding:8px 10px}.config-step-arrow{flex:0 0 12px}}
+.config-steps { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.config-step-count { margin: 4px 14px; font-size: 13px; color: var(--muted); }
+.config-steps button { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); }
+.config-steps button:hover:not(:disabled) { background: #f0f0f0; }
+.config-steps button[data-state=current] { background: white; color: var(--ws-ink); box-shadow: var(--ws-edge); font-weight: 600; }
+.config-step-icon { position: relative; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px #d5d5d5; font-size: 13px; font-weight: 600; }
+.config-step-icon::before { content: attr(data-number); }
+.config-steps button:not(:last-child) .config-step-icon::after { content: ""; position: absolute; top: 27px; width: 1px; height: 24px; background: #d5d5d5; }
+.config-steps [data-state=current] .config-step-icon { background: var(--ws-ink); color: white; box-shadow: none; }
+.config-steps [data-state=complete] .config-step-icon { box-shadow: inset 0 0 0 1px currentColor; color: var(--ws-ink); }
+.config-steps [data-state=complete] .config-step-icon::before { content: "✓"; }
 .config-guide { min-width: 0; font-size: 14px; line-height: 1.75; color: #52525b; }
 .config-guide h3 { margin: 0; color: var(--text); font-size: 22px; font-weight: 650; letter-spacing: -.025em; }
 .config-guide p { margin: 8px 0 0; }
 .config-guide h4, .config-task-heading h4 { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.5; }
-.config-task-action { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 0; margin-top: 4px; }
-.config-task-action > p, .config-task-action > div { flex: 1; margin: 0; }
-.config-task-action .config-sql-actions { flex: none; }
 .config-security{width:min(100%,1040px);margin:22px 0 32px;border-collapse:collapse;background:#fff;font-size:14px}
 .config-security th,.config-security td{padding:14px 16px;border:1px solid var(--line);text-align:left;vertical-align:top;overflow-wrap:anywhere}
 .config-security th{width:34%;font-weight:700}
 .config-external { display: inline-flex; align-items: center; flex-shrink: 0; color: var(--text); text-decoration: none; font-size: 13px; }
 .config-external:hover { text-decoration: underline; }
 .config-help, .config-code { margin: 0; font-size: 13px; line-height: 1.7; }
-.config-help summary, .config-code summary { color: #52525b; cursor: pointer; }
+.config-help summary { color: #52525b; cursor: pointer; }
 .config-help p { margin: 8px 0 0; max-width: 68ch; }
-.config-code pre { max-height: 240px; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 4px; background: #fafafa; font-size: 14px; line-height: 1.7; }
 .config-sql-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .config-guide .config-step-note { margin-top: 18px; color: var(--muted); font-size: 13px; }
 .config-guide .config-copy-feedback { margin: 0 0 12px; color: var(--text); font-size: 13px; }
@@ -137,11 +130,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .config-field-error { margin: 0; color: #934a45; font-size: 12px; line-height: 1.6; }
 .config-task-heading .config-external { min-height: 34px; padding: 5px 10px; font-size: 12px; }
 .config-key-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
-.supabase-config.guided { padding-bottom: calc(var(--config-bar-height, 100px) + 24px); }
-.supabase-config.setup.guided { padding-bottom: calc(var(--config-bar-height, 100px) + 24px); }
-.supabase-config .flow-footer { position: fixed; bottom: 0; left: var(--config-bar-left); width: var(--config-bar-width); z-index: 30; max-height: 45dvh; overflow-y: auto; padding: 14px 0 calc(14px + env(safe-area-inset-bottom)); background: #fff; }
-.setup .flow-footer { background: var(--bg); }
-.config-footer { display: grid; gap: 12px; padding: 18px 0 0; border-top: 1px solid var(--line-strong); }
+.config-footer { display: grid; gap: 12px; padding: 18px 0 0; border-top: 1px solid var(--line); }
 .config-footer-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
 .supabase-config .config-footer-actions .button { width: auto; min-width: 0; min-height: 38px; max-width: 100%; padding: 8px 14px; }
 .config-message, .config-feedback, .config-footer-hint { margin: 0; font-size: 13px; line-height: 1.6; }
@@ -150,16 +139,15 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .supabase-config { padding: 24px 18px; }
   .supabase-config .config-heading h2 { font-size: 26px; }
   .config-full-guide { font-size: 12px; }
-  .config-task-action { align-items: flex-start; flex-direction: column; gap: 14px; padding: 16px 0; }
   .config-task-heading { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
   .supabase-config input { font-size: 16px; }
 }
 
-.config-site-header{position:fixed;top:0;left:0;right:0;z-index:40;height:64px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.96);backdrop-filter:blur(14px)}
-.config-site-header-inner{display:flex;height:100%;align-items:center;justify-content:space-between;padding:0 28px;gap:16px}
+.config-site-header { position: sticky; top: 16px; z-index: 10; margin: 0 auto 40px; max-width: 1120px; padding: 6px; border-radius: 999px; background: #ffffffdb; backdrop-filter: blur(16px); box-shadow: var(--ws-edge); }
+.config-site-header-inner { display: flex; align-items: center; justify-content: space-between; padding: 5px 14px 5px 8px; gap: 16px; }
 .config-site-brand{display:flex;align-items:center;gap:12px;color:var(--text);font-size:16px;font-weight:700;letter-spacing:-.02em}
-.config-site-mark{display:block;width:31px;height:31px;border-radius:7px}
-.config-site-header a{color:var(--muted);font-size:14px;text-decoration:none}
+.config-site-mark{display:block;width:32px;height:32px;border-radius:50%}
+.config-site-header a { display: inline-flex; align-items: center; gap: 8px; color: #444750; font-size: 13px; text-decoration: none; }
 .config-site-header a:hover{text-decoration:underline}
 
 /* Configuration text keeps controls and reading content at a comfortable size. */
@@ -176,16 +164,14 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 @media(max-width:600px){.config-security{display:block;overflow-x:auto}.config-security th{min-width:180px}}
 
-.supabase-config.setup{padding-bottom:calc(var(--config-bar-height,100px) + 24px)}
 .flow-account-content{display:grid;gap:16px}
 .flow-account .auth-form{margin:0;gap:20px}
 .flow-account .field{font-size:14px;font-weight:550}
 .flow-account .auth-switch{font-size:14px;text-align:left}
 .flow-account .auth-switch button{font-size:14px}
 
-.config-connection-check{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:12px;margin-top:16px}
+.config-connection-check{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .config-connection-check .config-feedback{margin-right:auto}
-.config-verify-feedback{margin:0;color:#24703e;font-size:14px;line-height:1.6}
 
 .config-connection-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}
 .config-connection-heading>div{flex:1;min-width:240px}
@@ -194,8 +180,9 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .config-field-heading{min-height:28px;align-items:center;flex-wrap:wrap;gap:8px 20px}
 .config-field-heading label{font-size:14px;font-weight:600}
 .config-field-heading .config-field-help{margin:0;color:var(--muted);font-size:13px;line-height:1.6}
-.config-connection-check .config-verify-button{flex-shrink:0;min-height:30px;padding:4px 10px;font-size:14px}
-.config-connection-check .config-verify-success:disabled{opacity:1;color:#24703e}
+.config-connection-check .config-verify-button{min-height:38px;padding:8px 14px;font-size:14px;border-radius:99px}
+.config-connection-check .config-verify-success:disabled{opacity:1;color:var(--text);padding:0;border:0;background:transparent;box-shadow:none;cursor:default}
+.config-verify-success::before{content:"✓";margin-right:6px}
 
 .config-footer-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px}
 .config-footer-row>p{flex:1;min-width:180px}
@@ -205,3 +192,12 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 
 .dialog-backdrop > [role="dialog"]:has(.config-settings){width:min(640px,calc(100vw - 32px))}
 .config-settings{width:100%;box-shadow:none}
+
+.config-site-header a span, .config-tutorial span, .manager-link span {
+  display: inline-grid; place-items: center; width: 24px; height: 24px;
+  border-radius: 50%; background: #16181d0c; color: var(--ws-ink);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.config-site-header a, .config-tutorial, .manager-link) span { transition: translate .18s var(--ws-ease); }
+  :is(.config-site-header a, .config-tutorial, .manager-link):hover span { translate: 2px -1px; }
+}
