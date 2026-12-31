@@ -1,5 +1,5 @@
 //! Browser routing hints only. Chrome files never authorize credential access.
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, fs, io, path::Path};
 
 pub const AMBIGUOUS: &str = "请选择要使用的 Chrome Profile";
 
@@ -13,7 +13,7 @@ pub fn valid_extension_id(value: &str) -> bool {
     value.len() == 32 && value.bytes().all(|b| (b'a'..=b'p').contains(&b))
 }
 
-fn valid_profile(value: &str) -> bool {
+pub fn valid_profile(value: &str) -> bool {
     value == "Default"
         || value
             .strip_prefix("Profile ")
@@ -72,20 +72,28 @@ fn candidates(preferences: &serde_json::Value, profile: &str) -> Vec<(Target, St
         .collect()
 }
 
-fn decode_preferences(bytes: &[u8]) -> Result<serde_json::Value, String> {
+fn decode_preferences(bytes: &[u8]) -> io::Result<serde_json::Value> {
     let preferences: serde_json::Value =
-        serde_json::from_slice(bytes).map_err(|_| "Chrome Profile 信息损坏，无法确定打开目标")?;
+        serde_json::from_slice(bytes).map_err(|_| io::ErrorKind::InvalidData)?;
     if !preferences.is_object() {
-        return Err("Chrome Profile 信息损坏，无法确定打开目标".into());
+        return Err(io::ErrorKind::InvalidData.into());
     }
     Ok(preferences)
 }
 
-pub fn discover(root: &Path) -> Result<Vec<Target>, String> {
-    let profiles = fs::read_dir(root).map_err(|_| "无法读取 Chrome Profile 信息")?;
+pub fn discovery_message(error: io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => "系统限制了 Chrome 配置访问，请检查 WindowStash 的访问权限",
+        io::ErrorKind::InvalidData => "Chrome 用户配置损坏，无法确定打开目标",
+        _ => "无法读取 Chrome 用户配置，请确认 Chrome 已安装并启动过",
+    }.into()
+}
+
+pub fn discover(root: &Path) -> io::Result<Vec<Target>> {
+    let profiles = fs::read_dir(root)?;
     let mut targets = BTreeSet::new();
     for profile in profiles {
-        let profile = profile.map_err(|_| "无法读取 Chrome Profile 信息")?;
+        let profile = profile?;
         let name = profile.file_name().to_string_lossy().into_owned();
         if !valid_profile(&name) {
             continue;
@@ -94,7 +102,7 @@ pub fn discover(root: &Path) -> Result<Vec<Target>, String> {
             let bytes = match fs::read(profile.path().join(filename)) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => return Err("无法读取 Chrome Profile 信息，无法确定打开目标".into()),
+                Err(error) => return Err(error),
             };
             let preferences = decode_preferences(&bytes)?;
             for (target, path) in candidates(&preferences, &name) {

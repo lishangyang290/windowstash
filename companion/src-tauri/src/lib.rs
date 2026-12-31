@@ -61,7 +61,8 @@ fn select_chrome_target(
     let _guard = CONNECTION_LOCK
         .lock()
         .map_err(|_| "Chrome 关联暂时不可用")?;
-    let targets = chrome::discover(&chrome_profiles().ok_or("无法找到 Chrome Profile 目录")?)?;
+    let targets = chrome::discover(&chrome_profiles().ok_or("无法找到 Chrome Profile 目录")?)
+        .map_err(chrome::discovery_message)?;
     connection::choose(
         &windowstash_native_host::bridge::directory().map_err(str::to_string)?,
         &targets,

@@ -22,6 +22,14 @@ describe('Chrome preferences hierarchy', () => {
     await act(async () => root.render(<ChromeConnectionPanel compact />));
     expect(container.textContent).toBe(''); expect(container.querySelector('select')).toBeNull();
   });
+  it('does not mistake a denied scan for an uninstalled extension', async () => {
+    mocks.connection.mockResolvedValue({ ...status, targets: [], selected: null, host_error: '请检查访问权限' });
+    await act(async () => root.render(<ChromeConnectionPanel compact />));
+    expect(container.textContent).toBe('');
+    await act(async () => root.render(<ChromeConnectionPanel />));
+    expect(container.textContent).toContain('请检查访问权限');
+    expect(container.textContent).not.toContain('安装并启用');
+  });
   it('offers one settings action when multiple profiles need a choice', async () => {
     mocks.connection.mockResolvedValue({ ...status, targets: [target, { ...target, profile: 'Profile 1' }], selected: null });
     const manage = vi.fn();

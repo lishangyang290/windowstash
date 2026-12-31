@@ -33,7 +33,7 @@ export function ChromeConnectionPanel({ compact = false, onManage }: { compact?:
     finally { running.current = false; setBusy(false); }
   }
   if (compact) {
-    if (connection?.selected || (!connection && !error)) return null;
+    if (!connection || connection.selected || connection.host_error) return null;
     return <div className="chrome-attention"><span>{connection?.targets.length ? '选择用于打开工作区的浏览器' : '暂时无法找到 Chrome 扩展'}</span><button onClick={onManage}>设置</button></div>;
   }
   const index = connection?.targets.findIndex((target) => target.profile === connection.selected?.target.profile && target.extension_id === connection.selected.target.extension_id) ?? -1;
@@ -44,7 +44,7 @@ export function ChromeConnectionPanel({ compact = false, onManage }: { compact?:
       {connection?.targets.length ? <label>Chrome 用户<select aria-label="Chrome 用户" disabled={busy} value={index < 0 ? '' : String(index)} onChange={(event) => void select(event.target.value)}>
         <option value="" disabled>请选择浏览器</option>
         {connection.targets.map((target, i) => <option key={`${target.profile}:${target.extension_id}`} value={i}>{profileName(target.profile)}{connection.targets.filter((item) => item.profile === target.profile).length > 1 ? ` · 实例 ${i + 1}` : ''}</option>)}
-      </select></label> : <p>{connection ? '请先在 Chrome 中安装并启用 WindowStash。' : error ? '无法识别浏览器，请重试。' : '正在识别浏览器…'}</p>}
+      </select></label> : !(error || connection?.host_error || connection?.error) && <p>{connection ? '请先在 Chrome 中安装并启用 WindowStash。' : '正在识别浏览器…'}</p>}
       {saved ? <p role="status">已保存浏览器选择</p> : null}
       {(error || connection?.host_error || connection?.error) && <p className="chrome-error" role="alert">{error || connection?.host_error || connection?.error}</p>}
       <button className="text-button" disabled={busy} onClick={() => void refresh()}>重新识别浏览器</button>

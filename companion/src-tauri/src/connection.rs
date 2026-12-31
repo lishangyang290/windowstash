@@ -2,7 +2,7 @@
 use crate::chrome::{self, Target};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
+    collections::BTreeSet, fs, io,
     path::{Path, PathBuf},
 };
 use windowstash_native_host::bridge::{self, DesktopStatus, Receipt};
@@ -14,6 +14,18 @@ pub struct Selection {
     pub target: Target,
     pub route_id: String,
     pub instance_id: Option<String>,
+    #[serde(default)]
+    unavailable: bool,
+}
+impl Selection {
+    fn can_resume(&self, origins: &BTreeSet<String>) -> bool {
+        !self.unavailable
+            && chrome::valid_profile(&self.target.profile)
+            && chrome::valid_extension_id(&self.target.extension_id)
+            && bridge::valid_id(&self.route_id)
+            && self.instance_id.as_deref().is_none_or(bridge::valid_id)
+            && origins.contains(&format!("chrome-extension://{}/", self.target.extension_id))
+    }
 }
 #[derive(Serialize)]
 pub struct Connection {
@@ -24,12 +36,16 @@ pub struct Connection {
     pub host_error: Option<String>,
 }
 
-fn write_manifest(path: &Path, executable: &Path, targets: Option<&[Target]>) -> Result<(), String> {
+fn write_manifest(path: &Path, executable: &Path, targets: Option<&[Target]>) -> Result<BTreeSet<String>, String> {
     if !executable.is_file() {
         return Err("本机通信组件缺失，请重新安装 Companion".into());
     }
-    let previous = fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-    let origins: std::collections::BTreeSet<String> = match targets {
+    let previous = match fs::read(path) {
+        Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).ok(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => return Err("无法更新本机通信组件注册，请检查目录和访问权限".into()),
+    };
+    let origins: BTreeSet<String> = match targets {
         Some(targets) => targets.iter().filter(|target| chrome::valid_extension_id(&target.extension_id))
             .map(|target| format!("chrome-extension://{}/", target.extension_id)).collect(),
         // A temporarily unreadable Profile must not prevent repairing an old executable path.
@@ -44,13 +60,15 @@ fn write_manifest(path: &Path, executable: &Path, targets: Option<&[Target]>) ->
             "name": bridge::HOST_NAME, "description": "WindowStash Companion status bridge",
             "path": executable, "type": "stdio", "allowed_origins": origins,
         });
-    if previous.as_ref() == Some(&manifest) { return Ok(()); }
-    bridge::write_json(path, &manifest)
-        .map_err(|_| format!("无法更新本机通信组件注册：{}。请检查目录是否可写，或重新安装 Companion", path.display()))
+    if previous.as_ref() != Some(&manifest) {
+        bridge::write_json(path, &manifest)
+            .map_err(|_| format!("无法更新本机通信组件注册：{}。请检查目录是否可写，或重新安装 Companion", path.display()))?;
+    }
+    Ok(origins)
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn register(chrome_root: &Path, executable: &Path, targets: Option<&[Target]>) -> Result<(), String> {
+pub fn register(chrome_root: &Path, executable: &Path, targets: Option<&[Target]>) -> Result<BTreeSet<String>, String> {
     write_manifest(
         &chrome_root
             .join("NativeMessagingHosts")
@@ -69,13 +87,14 @@ fn windows_registry_key() -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub fn register(_chrome_root: &Path, executable: &Path, targets: Option<&[Target]>) -> Result<(), String> {
+pub fn register(_chrome_root: &Path, executable: &Path, targets: Option<&[Target]>) -> Result<BTreeSet<String>, String> {
     let manifest = bridge::directory()
         .map_err(str::to_string)?
         .join("native-messaging")
         .join(format!("{}.json", bridge::HOST_NAME));
-    write_manifest(&manifest, executable, targets)?;
-    register_windows(&manifest, &windows_registry_key())
+    let origins = write_manifest(&manifest, executable, targets)?;
+    register_windows(&manifest, &windows_registry_key())?;
+    Ok(origins)
 }
 
 #[cfg(target_os = "windows")]
@@ -126,19 +145,22 @@ pub fn choose(root: &Path, targets: &[Target], target: Target) -> Result<Selecti
         target,
         route_id: bridge::random_id(),
         instance_id: None,
+        unavailable: false,
     };
     bridge::write_json(&root.join("selection.json"), &selection).map_err(str::to_string)?;
     Ok(selection)
 }
 
 pub fn inspect(chrome_root: &Path, root: &Path, executable: &Path) -> Result<Connection, String> {
-    inspect_with(chrome_root, root, |targets| register(chrome_root, executable, targets))
+    inspect_with(chrome::discover(chrome_root), root, |targets| register(chrome_root, executable, targets))
 }
 
-fn inspect_with(chrome_root: &Path, root: &Path, register: impl FnOnce(Option<&[Target]>) -> Result<(), String>) -> Result<Connection, String> {
-    let discovered = chrome::discover(chrome_root);
-    let host_error = register(discovered.as_ref().ok().map(Vec::as_slice)).err()
-        .or_else(|| discovered.as_ref().err().cloned());
+fn inspect_with(
+    discovered: io::Result<Vec<Target>>,
+    root: &Path,
+    register: impl FnOnce(Option<&[Target]>) -> Result<BTreeSet<String>, String>,
+) -> Result<Connection, String> {
+    let registered = register(discovered.as_deref().ok());
     bridge::write_json(
         &root.join("desktop.json"),
         &DesktopStatus {
@@ -148,11 +170,38 @@ fn inspect_with(chrome_root: &Path, root: &Path, register: impl FnOnce(Option<&[
     .map_err(str::to_string)?;
     let targets = match discovered {
         Ok(targets) => targets,
-        Err(error) => return Ok(Connection { targets: vec![], selected: None, error: Some(error), last_received_at: None, host_error }),
+        Err(error) => {
+            // A denied scan says nothing about removal. Keep only the existing route,
+            // never infer a unique profile or bind another instance from old receipts.
+            if let (io::ErrorKind::PermissionDenied, Ok(origins)) = (error.kind(), &registered) {
+                if let Some(selection) = saved(root)?.filter(|s| s.can_resume(origins)) {
+                    return Ok(Connection {
+                        targets: vec![selection.target.clone()],
+                        selected: Some(selection),
+                        error: None,
+                        last_received_at: None,
+                        host_error: None,
+                    });
+                }
+            }
+            let message = chrome::discovery_message(error);
+            return Ok(Connection { targets: vec![], selected: None, error: Some(message.clone()),
+                last_received_at: None, host_error: Some(registered.err().unwrap_or(message)) });
+        }
     };
+    let host_error = registered.err();
     let selection = saved(root);
     let mut error = selection.as_ref().err().cloned();
     let mut selected = selection.unwrap_or(None);
+    // Two profiles can share an extension ID. Remember a confirmed removal
+    // even when the other profile keeps that origin in the host registration.
+    if let Some(selection) = selected.as_mut() {
+        let unavailable = !targets.contains(&selection.target);
+        if selection.unavailable != unavailable {
+            selection.unavailable = unavailable;
+            bridge::write_json(&root.join("selection.json"), selection).map_err(str::to_string)?;
+        }
+    }
     match chrome::select(&targets, selected.as_ref().map(|saved| &saved.target)) {
         Ok(Some(target)) if selected.is_none() && error.is_none() => {
             selected = Some(choose(root, &targets, target)?)
@@ -211,7 +260,7 @@ mod tests {
         chrome.join("NativeMessagingHosts/app.windowstash.companion.json")
     }
     fn inspect(chrome: &Path, root: &Path, executable: &Path) -> Result<Connection, String> {
-        inspect_with(chrome, root, |targets| write_manifest(&manifest(chrome), executable, targets))
+        inspect_with(chrome::discover(chrome), root, |targets| write_manifest(&manifest(chrome), executable, targets))
     }
     fn target(profile: &str) -> Target {
         Target {
@@ -314,6 +363,82 @@ mod tests {
             target("Profile 1")
         );
         assert!(choose(root.path(), &targets, target("Profile 2")).is_err());
+    }
+    #[test]
+    fn denied_scan_preserves_only_the_registered_selection_until_discovery_recovers() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let host = root.join("host");
+        fs::write(&host, "fixture").unwrap();
+        let targets = [target("Default"), target("Profile 1")];
+        let check = |result| inspect_with(result, root, |found| {
+            write_manifest(&manifest(root), &host, found)
+        }).unwrap();
+        let denied = || check(Err(io::ErrorKind::PermissionDenied.into()));
+        assert!(denied().host_error.unwrap().contains("权限"));
+        let mut selection = choose(root, &targets, targets[1].clone()).unwrap();
+        selection.instance_id = Some("b".repeat(64));
+        let file = root.join("selection.json");
+        bridge::write_json(&file, &selection).unwrap();
+        let original = fs::read(&file).unwrap();
+        assert!(denied().selected.is_none()); // No registered origin yet.
+        write_manifest(&manifest(root), &host, Some(&targets)).unwrap();
+        let recovered = denied();
+        assert!(recovered.host_error.is_none());
+        let selected = recovered.selected.unwrap();
+        assert_eq!(selected.target, targets[1]);
+        assert_eq!(selected.route_id, selection.route_id);
+        assert_eq!(selected.instance_id, selection.instance_id);
+        assert_eq!(recovered.last_received_at, None);
+        assert_eq!(fs::read(&file).unwrap(), original);
+        assert!(check(Err(io::ErrorKind::InvalidData.into())).selected.is_none());
+        assert!(check(Err(io::ErrorKind::NotFound.into())).selected.is_none());
+        assert_eq!(check(Ok(targets.to_vec())).targets, targets);
+        assert!(check(Ok(vec![targets[0].clone()])).selected.is_none());
+        assert!(denied().selected.is_none());
+        check(Ok(targets.to_vec()));
+        assert_eq!(denied().selected.unwrap().target, targets[1]);
+        assert!(check(Ok(vec![])).selected.is_none());
+        assert!(denied().selected.is_none());
+    }
+    #[test]
+    #[cfg(target_os = "macos")]
+    #[ignore = "requires a linked Mac with denied Chrome profile access; writes only to a temporary copy"]
+    fn resume_installed_route_after_macos_denies_discovery() {
+        let chrome = crate::chrome_profiles().unwrap();
+        let scan = chrome::discover(&chrome);
+        assert_eq!(scan.as_ref().err().map(io::Error::kind), Some(io::ErrorKind::PermissionDenied));
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let original = saved(&bridge::directory().unwrap()).unwrap().unwrap();
+        bridge::write_json(&root.join("selection.json"), &original).unwrap();
+        let copy = manifest(root);
+        fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        fs::copy(manifest(&chrome), &copy).unwrap();
+        let host = Path::new("/Applications/WindowStash Companion.app/Contents/MacOS/windowstash-native-host");
+        let result = inspect_with(scan, root, |targets| write_manifest(&copy, host, targets)).unwrap();
+        assert!(result.host_error.is_none());
+        let resumed = result.selected.unwrap();
+        assert!(resumed.target == original.target && resumed.route_id == original.route_id);
+    }
+    #[test]
+    fn denied_scan_rejects_invalid_routes_and_registration_failures() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let target = target("Default");
+        let mut selection = choose(root, std::slice::from_ref(&target), target.clone()).unwrap();
+        let denied = |registration| inspect_with(Err(io::ErrorKind::PermissionDenied.into()), root, |_| registration).unwrap();
+        let failed = denied(Err("组件缺失".into()));
+        assert!(failed.selected.is_none());
+        assert_eq!(failed.host_error.as_deref(), Some("组件缺失"));
+        let registered = || Ok(BTreeSet::from([format!("chrome-extension://{}/", target.extension_id)]));
+        selection.target.profile = "../Default".into();
+        bridge::write_json(&root.join("selection.json"), &selection).unwrap();
+        assert!(denied(registered()).selected.is_none());
+        selection.target.profile = "Default".into();
+        selection.route_id = "invalid".into();
+        bridge::write_json(&root.join("selection.json"), &selection).unwrap();
+        assert!(denied(registered()).selected.is_none());
     }
     #[test]
     fn corrupt_profile_does_not_block_path_repair_or_expand_origins() {
