@@ -45,7 +45,15 @@ export const cache = {
   },
   currentScope: () => accountScope,
   workspaces: () => read<WorkspaceSummary[]>(scoped(WORKSPACE_CACHE), []),
-  saveWorkspaces: (items: WorkspaceSummary[]) => localStorage.setItem(scoped(WORKSPACE_CACHE), JSON.stringify(items)),
+  saveWorkspaces(items: WorkspaceSummary[]) {
+    const key = scoped(WORKSPACE_CACHE);
+    const previous = read<WorkspaceSummary[] | null>(key, null);
+    if (Array.isArray(previous) && previous.length === items.length && previous.every((item, i) => {
+      const next = items[i];
+      return item && item.id === next.id && item.name === next.name && item.tabCount === next.tabCount && item.updatedAt === next.updatedAt;
+    })) return;
+    localStorage.setItem(key, JSON.stringify(items));
+  },
   recents: () => read<Record<string, string>>(scoped(RECENT_CACHE), {}),
   markOpened(id: string) {
     localStorage.setItem(scoped(RECENT_CACHE), JSON.stringify({ ...this.recents(), [id]: new Date().toISOString() }));

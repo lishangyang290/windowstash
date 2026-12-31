@@ -5,6 +5,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { browser, type Browser } from 'wxt/browser';
 import { Logo } from '@/components/Logo';
+import { changeKinds, changeLabels } from '@/components/changeDetails';
 import { SuccessToast } from '@/components/SuccessToast';
 import {
   calculateTabDiff,
@@ -34,12 +35,6 @@ import './style.css';
 
 type SaveAction = 'save' | 'close';
 type SavePhase = 'idle' | 'saving';
-
-const CHANGE_LABELS: Record<TabChangeKind, string> = {
-  added: '会加入',
-  removed: '会移除',
-  updated: '会更新',
-};
 
 function PopupPreparing({ error, restoring, onRetry }: { error: string; restoring: boolean; onRetry: () => void }) {
   return <main className="popup-shell popup-main-shell" data-popup-state="preparing" aria-busy={!error}>
@@ -137,7 +132,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   const [resolution, setResolution] = React.useState<WorkspaceWindowResolution | null>(initial.resolution);
   const [name, setName] = React.useState(initial.resolution.record?.content.name ?? '');
   const [status, setStatus] = React.useState<WorkspaceStatus>(initial.resolution.record?.content.status ?? 'active');
-  const [page, setPage] = React.useState<'main' | 'details'>('main');
+  const [detailHeight, setDetailHeight] = React.useState(0);
   const [activeKind, setActiveKind] = React.useState<TabChangeKind>('added');
   const [reopening, setReopening] = React.useState('');
   const [reopeningWorkspace, setReopeningWorkspace] = React.useState(false);
@@ -225,13 +220,10 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
   const counts = { added: diff.added.length, removed: diff.removed.length, updated: diff.updated.length };
   const totalChanges = counts.added + counts.removed + counts.updated;
   const reordered = totalChanges === 0 && record?.content.tabs.some(tab => tabs[tab.position]?.url !== tab.url);
-  const availableKinds = (Object.keys(CHANGE_LABELS) as TabChangeKind[]).filter((kind) => counts[kind] > 0);
 
   React.useEffect(() => {
-    if (page !== 'details') return;
-    if (totalChanges === 0) setPage('main');
-    else if (!availableKinds.includes(activeKind) && availableKinds[0]) setActiveKind(availableKinds[0]);
-  }, [activeKind, availableKinds, page, totalChanges]);
+    if (totalChanges === 0) setDetailHeight(0);
+  }, [totalChanges]);
 
   async function openChange(change: TabChange) {
     if (refreshing || windowId == null) return;
@@ -266,7 +258,7 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
       if (!closeAfterSave) {
         await refresh(windowId);
         setSaveAsNew(false);
-        setPage('main');
+        setDetailHeight(0);
       }
       setSavePhase('idle');
       setSaveAction(null);
@@ -375,24 +367,25 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
     </section>
   </main>;
 
-  if (page === 'details' && isBound) {
+  if (detailHeight && isBound) {
     const activeChanges = activeKind === 'added' ? diff.added : activeKind === 'removed' ? diff.removed : diff.updated;
     return (
-      <><main className="popup-shell detail-shell">
+      <><main className="popup-shell detail-shell" style={{ height: detailHeight }}>
         {successToast}
         <header className="detail-header">
-          <button className="back-button" onClick={() => setPage('main')} aria-label="返回">← <span>返回</span></button>
+          <button className="back-button" onClick={() => setDetailHeight(0)} aria-label="返回">返回</button>
           <h1>本次保存的变更</h1>
           <span className="header-spacer" />
         </header>
         <nav className="change-tabs" aria-label="变更分类">
-          {availableKinds.map((kind) => (
-            <button key={kind} aria-pressed={activeKind === kind} className={activeKind === kind ? 'active' : ''} onClick={() => setActiveKind(kind)}>
-              {CHANGE_LABELS[kind]} <span>{counts[kind]}</span>
+          {changeKinds.map((kind) => (
+            <button key={kind} aria-pressed={activeKind === kind} data-kind={kind} onClick={() => setActiveKind(kind)}>
+              {changeLabels[kind]} <span>{counts[kind]}</span>
             </button>
           ))}
         </nav>
-        <section className="detail-list">
+        <section key={activeKind} className="detail-list" tabIndex={0} aria-label="标签页变化">
+          {!activeChanges.length && <div role="status" className="change-empty">没有{changeLabels[activeKind]}的标签页</div>}
           <div className="change-list">
             {activeChanges.map((change, index) => change.kind === 'updated'
               ? <UpdatedItem key={`updated-${change.tabId}-${change.position}`} change={change} onOpen={(item) => void openChange(item)} />
@@ -492,12 +485,22 @@ function Popup({ accountKey, initial }: { accountKey: string; initial: PopupSnap
           <div className="unchanged-state"><span aria-hidden="true">{reordered ? '↕' : '✓'}</span> {reordered ? '标签页顺序已变化' : '当前窗口与上次保存一致'}</div>
         ) : (
           <section className="save-preview">
-            <button className="view-changes" onClick={() => { setActiveKind(availableKinds[0] ?? 'added'); setPage('details'); }}>
+            <button className="view-changes" onClick={() => {
+              setActiveKind(changeKinds.find(kind => counts[kind]) ?? 'added');
+              setDetailHeight(document.body.getBoundingClientRect().height);
+            }}>
               <span className="change-row-label">{totalChanges} 项变更</span>
               <span className="change-row-counts">
                 {counts.added > 0 && <span className="tab-delta added" aria-label={`新增 ${counts.added} 个标签页`}>+{counts.added}</span>}
                 {counts.removed > 0 && <span className="tab-delta removed" aria-label={`移除 ${counts.removed} 个标签页`}>−{counts.removed}</span>}
-                {counts.updated > 0 && <span className="tab-delta updated">更新 {counts.updated}</span>}
+                {counts.updated > 0 && (
+                  <span className="tab-delta updated" role="img" aria-label={`更新 ${counts.updated} 个标签页`} title={`更新 ${counts.updated} 个标签页`}>
+                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2 7a6 6 0 0 1 10.5-3L14 6m0-4v4h-4M14 9a6 6 0 0 1-10.5 3L2 10m0 4v-4h4" />
+                    </svg>
+                    {counts.updated}
+                  </span>
+                )}
               </span>
               <span className="change-row-arrow" aria-hidden="true">›</span>
             </button>

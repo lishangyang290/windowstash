@@ -3,6 +3,7 @@ import { validateWorkspaceName } from '@/features/workspaces/workspaceName';
 import { showSuccessToast } from './showSuccessToast';
 import { getTabDomain, getTabLocation, type TabChangeKind } from '@/features/workspaces/tabDiff';
 import styles from './quickSaveDialog.css?inline';
+import { changeKinds, changeLabels } from './changeDetails';
 
 interface DialogState { focus: () => void }
 const activeDialogs = globalThis as typeof globalThis & { __windowStashQuickSave?: DialogState };
@@ -20,7 +21,7 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
   dialog.innerHTML = `<header class="summary-header"><div class="summary"><h2 id="quick-save-title" data-name>正在读取…</h2><label hidden><input aria-label="工作区名称" placeholder="输入工作区名称" autocomplete="off"></label><p data-count>正在读取当前窗口…</p></div><button type="button" data-close aria-label="关闭">×</button></header>
     <form><div class="change-cards" hidden><button type="button" class="change-card added" data-card="added"><strong data-added></strong><span>新增 <i aria-hidden="true">›</i></span></button><button type="button" class="change-card removed" data-card="removed"><strong data-removed></strong><span>移除 <i aria-hidden="true">›</i></span></button><button type="button" class="change-card" data-card="updated"><strong data-updated></strong><span>更新 <i aria-hidden="true">›</i></span></button></div>
     <section class="empty-state" role="status" hidden><span class="state-icon" aria-hidden="true">✓</span><div><strong data-state-title></strong><p data-state-description></p></div></section>
-    <section class="details" hidden><div class="detail-heading"><button type="button" data-back>← 返回</button><h2 id="quick-save-details-title">本次保存的变更</h2><span aria-hidden="true"></span></div><nav class="change-tabs" aria-label="变更分类"></nav><div class="changes" data-changes tabindex="0" aria-label="标签页变化"></div></section>
+    <section class="details" hidden><div class="detail-heading"><button type="button" data-back>返回</button><h2 id="quick-save-details-title">本次保存的变更</h2><span aria-hidden="true"></span></div><nav class="change-tabs" aria-label="变更分类"></nav><div class="changes" data-changes tabindex="0" aria-label="标签页变化"></div></section>
     <p class="message" role="status" aria-live="polite"></p><button type="button" class="retry" hidden>重新读取</button>
     <footer><button type="button" data-cancel><span>取消</span><kbd>Esc</kbd></button><button type="submit" class="primary" disabled><span data-save-label>保存</span><kbd>Enter</kbd></button></footer></form>`;
   shadow.append(style, dialog); document.documentElement.append(host);
@@ -44,8 +45,9 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
     for (const kind of ['added', 'removed', 'updated'] as const) find<HTMLButtonElement>(`[data-card="${kind}"]`).disabled = busy || !preview?.counts[kind];
   };
   const renderChanges = () => {
-    const list = find('[data-changes]'); list.replaceChildren();
+    const list = find('[data-changes]'); list.replaceChildren(); list.scrollTop = 0;
     dialog.dataset.expanded = String(expanded);
+    if (!expanded) dialog.style.height = '';
     find('.summary-header').hidden = expanded;
     if (expanded) dialog.setAttribute('aria-labelledby', 'quick-save-details-title');
     else if (preview?.existing) dialog.setAttribute('aria-labelledby', 'quick-save-title');
@@ -54,12 +56,15 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
     cards.hidden = expanded || !preview?.changes.length;
     find('.empty-state').hidden = expanded || !preview || Boolean(preview.changes.length);
     const tabs = find('.change-tabs'); tabs.replaceChildren();
-    for (const kind of ['added', 'removed', 'updated'] as const) {
+    for (const kind of changeKinds) {
       const count = preview?.counts[kind] ?? 0;
-      if (!count) continue;
       const tab = document.createElement('button'); tab.type = 'button'; tab.dataset.kind = kind;
-      tab.textContent = `${{ added: '会加入', removed: '会移除', updated: '会更新' }[kind]} ${count}`;
+      tab.textContent = `${changeLabels[kind]} ${count}`;
       tab.setAttribute('aria-pressed', String(activeKind === kind)); tabs.append(tab);
+    }
+    if (expanded && !preview?.counts[activeKind]) {
+      const empty = document.createElement('div'); empty.className = 'change-empty'; empty.setAttribute('role', 'status');
+      empty.textContent = `没有${changeLabels[activeKind]}的标签页`; list.append(empty);
     }
     for (const change of expanded ? preview?.changes.filter(change => change.kind === activeKind) ?? [] : []) {
       const row = document.createElement('div'); row.className = 'change';
@@ -114,7 +119,6 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
     find('[data-state-title]').textContent = next.reordered ? '标签页顺序已变化' : '已是最新状态';
     find('[data-state-description]').textContent = next.reordered ? '保存后将更新标签页顺序' : '当前窗口与上次保存一致';
     if (!next.changes.length) expanded = false;
-    if (!next.counts[activeKind]) activeKind = next.changes[0]?.kind ?? 'added';
     renderChanges();
     message.textContent = '';
     retry.hidden = true; updateEnabled();
@@ -151,10 +155,15 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
   cards.addEventListener('click', event => {
     const kind = event.target instanceof HTMLElement ? event.target.closest<HTMLButtonElement>('[data-card]')?.dataset.card : undefined;
     if ((kind === 'added' || kind === 'removed' || kind === 'updated') && preview?.counts[kind] && !busy) {
+      dialog.style.height = `${dialog.getBoundingClientRect().height}px`;
       activeKind = kind; expanded = true; renderChanges(); find<HTMLButtonElement>('[data-back]').focus({ preventScroll: true });
     }
   }, listen);
-  find('[data-back]').addEventListener('click', () => { expanded = false; renderChanges(); find<HTMLButtonElement>(`[data-card="${activeKind}"]`).focus({ preventScroll: true }); }, listen);
+  find('[data-back]').addEventListener('click', () => {
+    expanded = false; renderChanges();
+    const kind = preview?.counts[activeKind] ? activeKind : preview?.changes[0]?.kind;
+    if (kind) find<HTMLButtonElement>(`[data-card="${kind}"]`).focus({ preventScroll: true });
+  }, listen);
   find('.change-tabs').addEventListener('click', event => {
     const kind = event.target instanceof HTMLElement ? event.target.closest<HTMLButtonElement>('button')?.dataset.kind : undefined;
     if (kind === 'added' || kind === 'removed' || kind === 'updated') { activeKind = kind; renderChanges(); find<HTMLButtonElement>(`[data-kind="${kind}"]`).focus({ preventScroll: true }); }

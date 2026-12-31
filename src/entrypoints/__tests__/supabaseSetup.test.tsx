@@ -1030,7 +1030,13 @@ it.each(['resolved', 'unbound', 'unresolved'] as const)('keeps normal popup acti
     expect(container.querySelector('.view-changes')?.textContent).toContain('项变更');
     await act(async () => container.querySelector<HTMLButtonElement>('.view-changes')!.click());
     expect(container.textContent).toContain('本次保存的变更');
-    await click('← 返回');
+    const categories = container.querySelectorAll<HTMLButtonElement>('.change-tabs button');
+    expect(categories).toHaveLength(3);
+    const empty = [...categories].find(tab => tab.textContent?.endsWith(' 0'))!;
+    await act(async () => empty.click());
+    expect(empty.getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.change-empty')?.textContent).toContain(empty.textContent!.split(' ')[0]);
+    await click('返回');
     expect(container.querySelector('.reopen-workspace')?.getAttribute('aria-label')).toBe('重新打开工作区');
     await click('重新打开');
     expect(browser.runtime.sendMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'REOPEN_WORKSPACE', workspaceId: record.content.id, sourceWindowId: 1 }));

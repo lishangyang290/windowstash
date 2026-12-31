@@ -394,6 +394,40 @@ fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+#[cfg(target_os = "macos")]
+fn tray_icon() -> Image<'static> {
+    // The menu bar displays the 2x template at 18 pt.
+    fn covered(x: f32, y: f32) -> bool {
+        let x = x - 1.0;
+        let y = y - 1.0 - 0.17 * x;
+        let window = |x: f32, y: f32, radius: f32| {
+            let dx = x - x.clamp(1.8, 10.2);
+            let dy = y - y.clamp(1.8, 8.16);
+            dx * dx + dy * dy <= radius * radius
+        };
+        let front = y - 4.0;
+        if window(x, front, 1.8) {
+            return [2.4, 5.0, 7.6].iter().all(|cx| {
+                (x - cx).powi(2) + (front - 2.25).powi(2) > 0.87_f32.powi(2)
+            });
+        }
+        window(x - 4.0, y + 0.68, 1.8) && !window(x, front, 3.1)
+    }
+
+    let mut rgba = Vec::with_capacity(36 * 36 * 4);
+    for y in 0..36 {
+        for x in 0..36 {
+            let samples = (0..16).filter(|i| {
+                let point = |v: i32| (v as f32 + 0.5) / 8.0;
+                covered(point(x * 4 + i % 4), point(y * 4 + i / 4))
+            }).count();
+            rgba.extend([255, 255, 255, (samples * 255 / 16) as u8]);
+        }
+    }
+    Image::new_owned(rgba, 36, 36)
+}
+
+#[cfg(not(target_os = "macos"))]
 fn tray_icon() -> Image<'static> {
     let mut rgba = vec![0_u8; 18 * 18 * 4];
     let mut pixel = |x: usize, y: usize| {

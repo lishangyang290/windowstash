@@ -1,6 +1,6 @@
 import { cache, accountOwner } from './cache';
 import { getSupabaseClient, getSupabaseConfig } from './supabase';
-import { diagnosticWriter } from '../../../shared/diagnosticStore';
+import { appendDiagnostic, readDiagnostics } from './diagnosticStorage';
 import { invoke } from '@tauri-apps/api/core';
 import { configureDiagnostics, flushDiagnostics, syncTrace } from '../../../shared/syncDiagnostics';
 import { diagnosticRef, makeBundle, type DiagnosticEvent } from '../../../shared/diagnostics';
@@ -10,7 +10,6 @@ import { diagnosticTiming } from '../../../shared/diagnosticTiming';
 let initialized = false;
 let lost = 0;
 let detailedUntil = 0;
-const localWriters = new Map<string, ReturnType<typeof diagnosticWriter>>();
 async function bounded<T>(task: Promise<T>, ms = 3000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { return await Promise.race([task, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('diagnostic_read_timeout')), ms); })]); }
@@ -32,12 +31,7 @@ export function initializeDiagnostics() {
     if (Date.now() >= detailedUntil) { delete event.state.before; delete event.state.after; }
     {
       const key = 'windowstash-diagnostics:v1:' + await diagnosticRef(grant ? accountOwner(grant.config.url, grant.session.user.id) : scope);
-      let local = localWriters.get(key);
-      if (!local) {
-        local = diagnosticWriter({ read: async () => JSON.parse(localStorage.getItem(key) ?? '[]') as DiagnosticEvent[], write: async entries => { localStorage.setItem(key, JSON.stringify(entries)); } });
-        localWriters.clear(); localWriters.set(key, local);
-      }
-      await local.append(event); if (!grant) return;
+      await appendDiagnostic(key, event).catch(() => { lost++; }); if (!grant) return;
     }
     let batch = batches.get(identity);
     if (!batch) {
@@ -65,10 +59,10 @@ export async function companionDiagnostics() {
   if (!grant) {
     const config = getSupabaseConfig(), client = getSupabaseClient();
     const session = client ? (await client.auth.getSession()).data.session : null;
-    const entries = session && config ? JSON.parse(localStorage.getItem('windowstash-diagnostics:v1:' + await diagnosticRef(accountOwner(config.url, session.user.id))) ?? '[]') as DiagnosticEvent[] : [];
+    const entries = session && config ? await readDiagnostics('windowstash-diagnostics:v1:' + await diagnosticRef(accountOwner(config.url, session.user.id))) : [];
     return makeBundle(entries, { companion: session ? '本账号独立 Companion 本地记录' : '本机界面运行中；无已授权账号', 'native-host': '私人日志需要浏览器账号授权', extension: 'Chrome 关闭时不可访问扩展专属存储' });
   }
-  const local = JSON.parse(localStorage.getItem('windowstash-diagnostics:v1:' + await diagnosticRef(accountOwner(grant.config.url, grant.session.user.id))) ?? '[]') as DiagnosticEvent[];
+  const local = await readDiagnostics('windowstash-diagnostics:v1:' + await diagnosticRef(accountOwner(grant.config.url, grant.session.user.id)));
   diagnosticTiming('companion-local-read', localStart);
   let result;
   const nativeStart = performance.now();

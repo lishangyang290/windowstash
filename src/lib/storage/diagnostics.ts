@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { configureDiagnostics, flushDiagnostics, syncTrace } from '../../../shared/syncDiagnostics';
 import { diagnosticRef, makeBundle, retainEvents, type DiagnosticEvent } from '../../../shared/diagnostics';
 import { accountStorageKey } from './accountScope';
+import { diagnosticPages } from './diagnosticPages';
 
 const PREFIX = 'windowstash-diagnostics:v1:';
 const OWNER = 'windowstash-data-owner:v1';
@@ -32,11 +33,13 @@ export function initializeDiagnostics() {
         const next = writers.get(key)?.splice(0, 256) ?? [];
         if (!next.length) return;
         const detailKey = PREFIX + 'detail:' + key.slice(PREFIX.length);
-        const data = await browser.storage.local.get([key, device, detailKey]);
+        const pages = diagnosticPages(key);
+        const data = await browser.storage.local.get([...pages.keys, device, detailKey]);
         if (Date.now() >= Number(data[detailKey] ?? 0)) for (const e of next) { delete e.state.before; delete e.state.after; }
         const deviceId = typeof data[device] === 'string' ? data[device] as string : await diagnosticRef(crypto.randomUUID());
-        const previous = Array.isArray(data[key]) ? data[key] as DiagnosticEvent[] : [];
-        await browser.storage.local.set({ [device]: deviceId, [key]: retainEvents([...previous, ...next.map(e => ({ ...e, deviceId, deviceSource: 'profile' as const }))]) });
+        const changes = pages.read(data).append(next.map(e => ({ ...e, deviceId, deviceSource: 'profile' })));
+        if (data[device] !== deviceId) changes[device] = deviceId;
+        await browser.storage.local.set(changes);
       };
       if (globalThis.navigator?.locks) await navigator.locks.request(key, append);
       else await append();
@@ -52,8 +55,9 @@ export async function extensionDiagnostics() {
   const scope = await accountStorageKey('workspaces');
   if (!scope.startsWith('workspaces:[')) return makeBundle([], { extension: '账号未登录，私人诊断不可访问', 'native-host': '未读取', companion: '未读取' });
   const key = PREFIX + await diagnosticRef(scope.slice('workspaces:'.length));
-  const data = await browser.storage.local.get(key);
-  return makeBundle(retainEvents(Array.isArray(data[key]) ? data[key] as DiagnosticEvent[] : []), { extension: `本账号本地存储；写入失败批次 ${lost}`, 'native-host': '尚未读取', companion: '扩展无法访问 Companion WebView；可从托盘独立导出' });
+  const pages = diagnosticPages(key);
+  const { events } = pages.read(await browser.storage.local.get(pages.keys));
+  return makeBundle(retainEvents(events), { extension: `本账号本地存储；写入失败批次 ${lost}`, 'native-host': '尚未读取', companion: '扩展无法访问 Companion WebView；可从托盘独立导出' });
 }
 export async function detailedDiagnostics(minutes = 15) {
   const scope = await accountStorageKey('workspaces');

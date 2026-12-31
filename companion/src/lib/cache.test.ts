@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceSummary } from '../types';
 
 const storage = new Map<string, string>();
@@ -23,6 +23,21 @@ describe('companion cache', () => {
   it('returns cached workspaces immediately', () => {
     cache.saveWorkspaces(items);
     expect(cache.workspaces()).toEqual(items);
+  });
+
+  it('does not serialize or write unchanged snapshots, but persists edits and deletions', () => {
+    cache.saveWorkspaces(items);
+    const stringify = vi.spyOn(JSON, 'stringify');
+    const write = vi.spyOn(localStorage, 'setItem');
+    try {
+      for (let i = 0; i < 1000; i++) cache.saveWorkspaces(items.map(item => ({ ...item })));
+      expect(stringify).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
+      for (const change of [{ name: 'Edited' }, { tabCount: 10 }, { updatedAt: '2026-03-01' }, { id: 'replaced' }]) {
+        cache.saveWorkspaces([{ ...items[0], ...change }, items[1]]);
+      }
+      cache.saveWorkspaces([]); cache.saveWorkspaces([]);
+      expect(write).toHaveBeenCalledTimes(5); expect(cache.workspaces()).toEqual([]);
+    } finally { stringify.mockRestore(); write.mockRestore(); }
   });
 
   it('sorts unopened workspaces by cloud update time', () => {
