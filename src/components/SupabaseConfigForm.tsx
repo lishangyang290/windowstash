@@ -149,7 +149,7 @@ export function SupabaseConfigForm({ initialConfig, setup, settings = false, aut
   return (
     <section className={`supabase-config${setup ? ' setup' : ''} ${guided ? 'guided' : 'quick'}${settings ? ' config-settings' : ''}`} aria-label="Supabase 配置">
       {verificationNotice ? <SuccessToast message="Supabase 验证成功" onDismiss={() => setVerificationNotice(false)} /> : null}
-      {copyMessage && copySuccess ? <SuccessToast key={copyNotice} message={copyMessage} onDismiss={() => setCopyMessage('')} /> : null}
+      {copyMessage && copySuccess ? <SuccessToast key={`copy-${copyNotice}`} message={copyMessage} onDismiss={() => setCopyMessage('')} /> : null}
       {onCancel && !setup ? <button className="config-close" disabled={busy !== null} onClick={onCancel} aria-label="关闭 Supabase 设置">×</button> : null}
       {settings ? <header className="config-heading"><h2>数据存储</h2><p>修改 Supabase 配置。更换项目后将切换 Workspace 数据，原项目的数据和未同步记录会保留。</p></header> : null}
       {!settings ? <><ConfigurationModes mode={mode} busy={busy !== null} onChange={(next) => { if (onModeChange) onModeChange(next); else setLocalMode(next); }} />
