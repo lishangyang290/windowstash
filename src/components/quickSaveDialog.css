@@ -2,11 +2,11 @@
 @import './changeDetails.css';
 :host { all: initial; }
 * { box-sizing: border-box; }
-dialog { position: fixed; inset: 44% auto auto 50%; transform: translate(-50%, -50%); margin: 0; width: min(380px, calc(100vw - 24px)); max-width: none; height: 380px; max-height: calc(88dvh - 24px); overflow: auto; overscroll-behavior: contain; padding: 20px; border: 0; border-radius: 20px; background: #fff; color: #18181b; box-shadow: 0 0 0 5px #ffffff52, var(--ws-float); font: 14px/1.5 var(--ws-font); }
+dialog { position: fixed; inset: 44% auto auto 50%; transform: translate(-50%, -50%); margin: 0; width: min(380px, calc(100vw - 24px)); max-width: none; height: auto; max-height: calc(88dvh - 24px); overflow: auto; overscroll-behavior: contain; padding: 20px; border: 0; border-radius: 20px; background: #fff; color: #18181b; box-shadow: 0 0 0 5px #ffffff52, var(--ws-float); font: 14px/1.5 var(--ws-font); }
 dialog[open] { display: flex; flex-direction: column; gap: 12px; }
-dialog[data-expanded="true"] { padding: 12px 16px; background: var(--ws-paper); }
+dialog[data-expanded="true"] { height: 380px; padding: 12px 16px; background: var(--ws-paper); }
 dialog[data-expanded="true"] footer { padding-top: 0; }
-form { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+form { display: flex; flex-direction: column; gap: 8px; flex: auto; min-height: 0; }
 form > * { flex-shrink: 0; }
 dialog::backdrop { background: #15181e38; backdrop-filter: blur(5px); }
 [hidden] { display: none !important; }
@@ -24,7 +24,7 @@ label { display: grid; gap: 6px; font-size: 12px; }
 input { width: 100%; border: 1px solid #d4d4d8; border-radius: 7px; padding: 8px 10px; background: #fff; color: #18181b; }
 p { margin: 0; }
 [data-count] { margin-top: 3px; color: #71717a; font-size: 12px; }
-.change-cards { margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.change-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .change-card { display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 104px; padding: 10px 4px; border: 0; border-radius: 13px; background: #f4f5f7; }
 .change-card strong { color: #202124; font-size: 23px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .change-card.added strong { color: #087441; }
@@ -34,7 +34,7 @@ p { margin: 0; }
 .change-card:disabled { opacity: 1; }
 .change-card:disabled strong { color: #696c76; }
 .change-card:disabled i { visibility: hidden; }
-.empty-state { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 17px 14px; border: 0; border-radius: 13px; background: #f4f5f7; }
+.empty-state { display: flex; align-items: center; gap: 12px; padding: 17px 14px; border: 0; border-radius: 13px; background: #f4f5f7; }
 .state-icon { display: grid; flex: 0 0 32px; width: 32px; height: 32px; place-items: center; border-radius: 50%; background: #e9f5ee; color: #15803d; font-size: 18px; }
 .empty-state strong { font-size: 13px; font-weight: 600; }
 .empty-state p { margin-top: 3px; color: #71717a; font-size: 12px; }

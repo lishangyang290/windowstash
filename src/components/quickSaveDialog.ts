@@ -47,7 +47,6 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
   const renderChanges = () => {
     const list = find('[data-changes]'); list.replaceChildren(); list.scrollTop = 0;
     dialog.dataset.expanded = String(expanded);
-    if (!expanded) dialog.style.height = '';
     find('.summary-header').hidden = expanded;
     if (expanded) dialog.setAttribute('aria-labelledby', 'quick-save-details-title');
     else if (preview?.existing) dialog.setAttribute('aria-labelledby', 'quick-save-title');
@@ -155,7 +154,6 @@ export function showQuickSaveDialog(send: (message: QuickSaveMessage) => Promise
   cards.addEventListener('click', event => {
     const kind = event.target instanceof HTMLElement ? event.target.closest<HTMLButtonElement>('[data-card]')?.dataset.card : undefined;
     if ((kind === 'added' || kind === 'removed' || kind === 'updated') && preview?.counts[kind] && !busy) {
-      dialog.style.height = `${dialog.getBoundingClientRect().height}px`;
       activeKind = kind; expanded = true; renderChanges(); find<HTMLButtonElement>('[data-back]').focus({ preventScroll: true });
     }
   }, listen);

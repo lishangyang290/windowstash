@@ -63,16 +63,18 @@ describe('quick save dialog event wiring', () => {
   it('uses the Popup detail header, favicon and view action', async () => {
     await open(); const shadow = root();
     const dialog = shadow.querySelector('dialog')!;
-    vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue({ height: 271.5 } as DOMRect);
+    expect(dialog.dataset.expanded).toBe('false');
     shadow.querySelector<HTMLButtonElement>('[data-card="added"]')!.click();
     expect(shadow.querySelector<HTMLElement>('.summary-header')!.hidden).toBe(true);
     expect(shadow.querySelector('.detail-heading h2')?.textContent).toBe('本次保存的变更');
     expect([...shadow.querySelectorAll('.change-tabs button')].map(tab => tab.textContent)).toEqual(['新增 3', '移除 0', '更新 0']);
     const list = shadow.querySelector<HTMLElement>('[data-changes]')!;
-    expect(dialog.style.height).toBe('271.5px');
+    expect(dialog.dataset.expanded).toBe('true');
+    expect(dialog.style.height).toBeFalsy();
     for (const kind of ['removed', 'updated', 'added']) {
       shadow.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)!.click();
-      expect(dialog.style.height).toBe('271.5px');
+      expect(dialog.dataset.expanded).toBe('true');
+      expect(dialog.style.height).toBeFalsy();
       expect(list.querySelector('.change-empty')?.textContent).toBe(
         kind === 'added' ? undefined : kind === 'removed' ? '没有移除的标签页' : '没有更新的标签页',
       );
