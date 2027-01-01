@@ -20,6 +20,7 @@ tauri-plugin-autostart = "2.6.0"
 tauri-plugin-positioner = { version = "2.3.4", features = ["tray-icon"] }
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading"] }
 winreg = "0.55"
 
 [dev-dependencies]

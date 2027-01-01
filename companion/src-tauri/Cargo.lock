@@ -4545,6 +4545,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-positioner",
  "tempfile",
+ "windows-sys 0.61.2",
  "windowstash-native-host",
  "winreg 0.55.0",
 ]

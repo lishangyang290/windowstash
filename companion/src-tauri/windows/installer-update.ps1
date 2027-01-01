@@ -1,12 +1,12 @@
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('Prepare', 'Verify')][string]$Phase,
   [Parameter(Mandatory)][string]$InstallDirectory,
   [Parameter(Mandatory)][string]$SourceDirectory
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $names = @('windowstash-companion.exe', 'windowstash-native-host.exe')
+$names += 'uninstall.exe'
 $retired = @()
 function Get-ProgramHash([string]$Path) {
   $stream = [IO.File]::OpenRead($Path)
@@ -15,6 +15,8 @@ function Get-ProgramHash([string]$Path) {
   finally { $algorithm.Dispose(); $stream.Dispose() }
 }
 
+$staged = @{}
+$installed = @()
 try {
   $installRoot = [IO.Path]::GetFullPath($InstallDirectory).TrimEnd('\')
   if (-not [IO.Path]::IsPathRooted($InstallDirectory) -or $installRoot -eq [IO.Path]::GetPathRoot($installRoot).TrimEnd('\')) {
@@ -27,10 +29,18 @@ try {
   foreach ($name in $names) {
     if (-not (Test-Path -LiteralPath (Join-Path $SourceDirectory $name) -PathType Leaf)) { throw "Missing installer payload: $name" }
     $destination = Join-Path $installRoot $name
-    if ((Test-Path -LiteralPath $destination) -and ((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Refusing binary reparse point: $name" }
+    if ((Test-Path -LiteralPath $destination) -and ((Get-Item -Force -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Refusing binary reparse point: $name" }
   }
 
-  if ($Phase -eq 'Prepare') {
+  # Stage on the destination volume before closing anything. Never expose partial files.
+  foreach ($name in $names) {
+    $source = Join-Path $SourceDirectory $name
+    $stage = Join-Path $installRoot "$name.stage-$([guid]::NewGuid().ToString('N'))"
+    $staged[$name] = $stage
+    [IO.File]::Copy($source, $stage)
+    if ((Get-ProgramHash $stage) -ne (Get-ProgramHash $source)) { throw "Invalid staged payload: $name" }
+  }
+  function Stop-InstalledCompanion {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $targets = @($names | ForEach-Object { Join-Path $installRoot $_ })
     $processes = @(Get-CimInstance Win32_Process -Filter "Name = 'windowstash-companion.exe' OR Name = 'windowstash-native-host.exe'" | Where-Object {
@@ -86,45 +96,44 @@ public static class WindowStashInstallerRestart {
         if ($remaining -and -not $remaining.WaitForExit(5000)) { throw 'Companion is still running; update stopped before copying files.' }
       }
     }
-    # One-shot Hosts may finish normally. Long-lived Chrome watchers have no legacy quit command:
-    # retain their image instead of killing a request that could be writing data.
-    foreach ($hostProcess in @($processes | Where-Object Name -eq 'windowstash-native-host.exe')) {
-      $running = Get-Process -Id $hostProcess.ProcessId -ErrorAction SilentlyContinue
-      if ($running) { [void]$running.WaitForExit(500) }
+  }
+  Stop-InstalledCompanion
+  # Keep the undo log in this process. A live Chrome Host can finish on its renamed image.
+  foreach ($name in $names) {
+    $destination = Join-Path $installRoot $name
+    if ([IO.File]::Exists($destination)) {
+      $backup = "$destination.previous-$([guid]::NewGuid().ToString('N')).exe"
+      [IO.File]::Move($destination, $backup)
+      $retired += [pscustomobject]@{ Name = $name; Backup = $backup }
     }
-    foreach ($name in $names) {
-      $destination = Join-Path $installRoot $name
-      if (Test-Path -LiteralPath $destination -PathType Leaf) {
-        $backup = "$name.previous-$([guid]::NewGuid().ToString('N')).exe"
-        Move-Item -LiteralPath $destination -Destination (Join-Path $installRoot $backup)
-        $retired += [pscustomobject]@{ Name = $name; Backup = $backup }
-      }
+    [IO.File]::Move($staged[$name], $destination)
+    $installed += $name
+  }
+  foreach ($name in $names) {
+    if ((Get-ProgramHash (Join-Path $installRoot $name)) -ne (Get-ProgramHash (Join-Path $SourceDirectory $name))) {
+      throw "Installed $name does not match the bundled payload."
     }
-    # Only installer bookkeeping and executable names; never account, workspace or cache paths.
-    [IO.File]::WriteAllText((Join-Path $SourceDirectory 'retired.json'), (ConvertTo-Json -InputObject @($retired)), [Text.UTF8Encoding]::new($false))
-    Write-Output 'Previous program images retired safely; active Host requests were not terminated.'
-  } else {
-    foreach ($name in $names) {
-      $expected = Get-ProgramHash (Join-Path $SourceDirectory $name)
-      $actual = Get-ProgramHash (Join-Path $installRoot $name)
-      if ($actual -ne $expected) { throw "Installed $name does not match the bundled payload. Installation is incomplete." }
-    }
-    # A running old Host retains its previous image until its Chrome connection ends naturally.
-    $retired = @(Get-Content -LiteralPath (Join-Path $SourceDirectory 'retired.json') -Raw | ConvertFrom-Json)
-    foreach ($entry in $retired) {
-      if ($entry.Backup -notmatch '^windowstash-(companion|native-host)\.exe\.previous-[a-f0-9]{32}\.exe$') { throw 'Invalid retired program filename.' }
-      try { Remove-Item -LiteralPath (Join-Path $installRoot $entry.Backup) -ErrorAction Stop }
-      catch { Write-Output 'Retained previous program image; its connection can finish normally.' }
-    }
-    Write-Output 'Companion and Native Host SHA-256 verified against the bundled payloads.'
   }
 } catch {
-  if ($Phase -eq 'Prepare') {
-    foreach ($entry in $retired) {
-      $destination = Join-Path $installRoot $entry.Name
-      if (-not (Test-Path -LiteralPath $destination)) { Move-Item -LiteralPath (Join-Path $installRoot $entry.Backup) -Destination $destination }
-    }
+  $failure = $_.Exception.Message
+  foreach ($name in $names) {
+    try {
+      $destination = Join-Path $installRoot $name
+      if ($installed -contains $name) { [IO.File]::Move($destination, $staged[$name]) }
+      foreach ($entry in $retired) {
+        if ($entry.Name -eq $name) { [IO.File]::Move($entry.Backup, $destination) }
+      }
+    } catch { Write-Output "Recovery incomplete for $name. $($_.Exception.Message)" }
   }
-  Write-Output "WindowStash update failed: $($_.Exception.Message)"
+  Write-Output "WindowStash installation failed: $failure"
   exit 20
+} finally {
+  foreach ($path in $staged.Values) {
+    try { [IO.File]::Delete($path) } catch { Write-Output 'Could not clean staged image.' }
+  }
 }
+foreach ($entry in $retired) {
+  try { [IO.File]::Delete($entry.Backup) }
+  catch { Write-Output 'Retained previous program image until its connection ends.' }
+}
+Write-Output 'Companion and Native Host SHA-256 verified.'

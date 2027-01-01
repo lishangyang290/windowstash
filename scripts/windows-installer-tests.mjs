@@ -28,9 +28,10 @@ function fixture() {
   const sentinel = join(install, 'untouched-user-data'); writeFileSync(sentinel, 'preserve');
   return { root, install, source, sentinel };
 }
-function run(phase, f) {
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper,
-    '-Phase', phase, '-InstallDirectory', f.install, '-SourceDirectory', f.source], { encoding: 'utf8', windowsHide: true, timeout: 20_000 });
+function run(f, script = helper) {
+  writeFileSync(join(f.source, 'uninstall.exe'), 'test uninstaller');
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+    '-InstallDirectory', f.install, '-SourceDirectory', f.source], { encoding: 'utf8', windowsHide: true, timeout: 20_000 });
   assert.ifError(result.error);
   return result;
 }
@@ -57,7 +58,7 @@ test('official installer hooks replace occupied same-version payloads, without k
   let fresh;
   try {
     const script = join(f.root, 'installer.nsi'), executable = join(f.root, 'installer.exe');
-    writeFileSync(script, `Unicode true\n!include LogicLib.nsh\nName "WindowStash installer test"\nOutFile "${executable}"\nRequestExecutionLevel user\nSilentInstall silent\nInstallDir "${f.install}"\n!define MAINBINARYSRCPATH "${main}"\n!include "${resolve('companion/src-tauri/windows/installer-hooks.nsh')}"\nSection\nSetOutPath $INSTDIR\n!insertmacro NSIS_HOOK_PREINSTALL\nFile "${main}"\nFile /a /oname=windowstash-native-host.exe "${host}"\n!insertmacro NSIS_HOOK_POSTINSTALL\nSectionEnd\n`, 'utf8');
+    writeFileSync(script, `Unicode true\n!include LogicLib.nsh\nName "WindowStash installer test"\nOutFile "${executable}"\nRequestExecutionLevel user\nSilentInstall silent\nInstallDir "${f.install}"\n!define MAINBINARYSRCPATH "${main}"\n!include "${resolve('companion/src-tauri/windows/installer-hooks.nsh')}"\nSection\nSetOutPath $INSTDIR\nInitPluginsDir\nWriteUninstaller "$PLUGINSDIR\\uninstall.exe"\n!insertmacro NSIS_HOOK_PREINSTALL\n!insertmacro NSIS_HOOK_POSTINSTALL\nSectionEnd\nSection Uninstall\nSectionEnd\n`, 'utf8');
     const compile = spawnSync(join(process.env.LOCALAPPDATA, 'tauri/NSIS/makensis.exe'), ['/V1', script], { encoding: 'utf8', windowsHide: true });
     assert.equal(compile.status, 0, compile.stdout + compile.stderr);
     const installer = spawn(executable, ['/S'], { windowsHide: true, stdio: 'ignore' });
@@ -86,10 +87,12 @@ test('official installer hooks replace occupied same-version payloads, without k
 test('verification rejects an old or truncated Host instead of reporting successful installation', { skip: !windows }, () => {
   const f = fixture();
   try {
-    assert.equal(run('Prepare', f).status, 0);
-    copyFileSync(join(f.source, names[0]), join(f.install, names[0]));
-    writeFileSync(join(f.install, names[1]), 'truncated');
-    const result = run('Verify', f);
+    const script = join(f.root, 'fault.ps1');
+    writeFileSync(script, readFileSync(helper, 'utf8').replace('$installed += $name',
+      "$installed += $name\n    if ($name -eq 'windowstash-native-host.exe') { [IO.File]::WriteAllText($destination, 'truncated') }"));
+    const before = names.map(name => hash(join(f.install, name)));
+    const result = run(f, script);
+    assert.deepEqual(names.map(name => hash(join(f.install, name))), before);
     assert.equal(result.status, 20); assert.match(result.stdout, /does not match/);
     assert.equal(readFileSync(f.sentinel, 'utf8'), 'preserve');
   } finally { cleanup(f); }
@@ -99,7 +102,7 @@ test('preparation with a missing payload leaves existing executable files intact
   const f = fixture(), missing = join(f.root, 'missing'); mkdirSync(missing);
   try {
     const before = names.map(name => hash(join(f.install, name)));
-    const result = run('Prepare', { ...f, source: missing });
+    const result = run({ ...f, source: missing });
     assert.equal(result.status, 20);
     assert.deepEqual(names.map(name => hash(join(f.install, name))), before);
     assert.equal(readdirSync(f.install).some(name => name.includes('.previous-')), false);
@@ -117,3 +120,45 @@ test('graceful shutdown arguments and native identity work in installer Windows 
     assert.deepEqual(result.stdout.trim().split(/\r?\n/), ['System.UInt32[]', 'System.Int64[]', '12']);
   }
 });
+
+// Independent of the release binaries, so each backup count is covered.
+for (const oldCount of [0, 1, 2]) {
+  test(`installer verification accepts ${oldCount} previous images in Windows PowerShell 5.1`, { skip: !windows }, () => {
+    const root = mkdtempSync(join(tmpdir(), 'windowstash-install-test-'));
+    const install = join(root, 'install'), source = join(root, 'source');
+    mkdirSync(install); mkdirSync(source);
+    const f = { root, install, source };
+    try {
+      names.forEach((name, i) => {
+        writeFileSync(join(source, name), 'new-' + i);
+        if (i < oldCount) writeFileSync(join(install, name), 'old-' + i);
+      });
+      const marker = join(install, 'untouched-user-data');
+      writeFileSync(marker, 'preserve');
+      const verified = run(f);
+      names.forEach((name, i) => assert.equal(readFileSync(join(install, name), 'utf8'), 'new-' + i));
+      assert.equal(verified.status, 0, verified.stdout + verified.stderr);
+      assert.equal(readFileSync(marker, 'utf8'), 'preserve');
+      assert.equal(readdirSync(install).some(name => name.includes('.previous-')), false);
+    } finally { cleanup(f); }
+  });
+}
+for (const existing of [false, true]) {
+  test('second file blocked rolls back first file, existing=' + existing, { skip: !windows }, () => {
+    const root = mkdtempSync(join(tmpdir(), 'windowstash-install-test-'));
+    const install = join(root, 'install'), source = join(root, 'source');
+    mkdirSync(install); mkdirSync(source);
+    const f = { root, install, source };
+    try {
+      names.forEach(name => writeFileSync(join(source, name), 'new'));
+      if (existing) writeFileSync(join(install, names[0]), 'old');
+      mkdirSync(join(install, names[1]));
+      assert.equal(run(f).status, 20);
+      assert.equal(existsSync(join(install, names[0])), existing);
+      if (existing) assert.equal(readFileSync(join(install, names[0]), 'utf8'), 'old');
+      assert.equal(readdirSync(install).some(name => /previous-|stage-/.test(name)), false);
+      rmSync(join(install, names[1]), { recursive: true });
+      assert.equal(run(f).status, 0);
+    } finally { cleanup(f); }
+  });
+}

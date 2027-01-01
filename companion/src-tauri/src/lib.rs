@@ -14,6 +14,8 @@ use tauri::menu::{Menu, MenuItem};
 const WINDOW_LABEL: &str = "main";
 static CONNECTION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[cfg(windows)]
+mod instance;
 mod chrome;
 mod connection;
 use chrome::valid_extension_id;
@@ -454,9 +456,24 @@ fn tray_icon() -> Image<'static> {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    let instance = {
+        let background = env::args_os().skip(1).any(|arg| arg == "--background");
+        match instance::Instance::acquire(r"Local\app.windowstash.companion.activate.v1", background) {
+            Ok(Some(primary)) => primary,
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("Cannot acquire Companion instance: {error}");
+                return;
+            }
+        }
+    };
+    let autostart = tauri_plugin_autostart::Builder::new();
+    #[cfg(windows)]
+    let autostart = autostart.arg("--background");
     tauri::Builder::default()
         .plugin(tauri_plugin_positioner::init())
-        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(autostart.build())
         .invoke_handler(tauri::generate_handler![
             discover_chrome_targets,
             select_chrome_target,
@@ -475,7 +492,7 @@ pub fn run() {
             show_popover,
             quit_app
         ])
-        .setup(|app| {
+        .setup(move |app| {
             // Register the bundled helper at user level; credentials are never accepted.
             let host_error = match chrome_connection() {
                 Ok(connection) => connection.host_error,
@@ -554,6 +571,11 @@ pub fn run() {
             if host_error.is_some() {
                 display_popover(app.handle());
             }
+            #[cfg(windows)]
+            {
+                let handle = app.handle().clone();
+                instance.listen(move || display_popover(&handle))?;
+            }
             // Native timers keep working when macOS suspends the hidden WebView.
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -604,6 +626,15 @@ pub fn run() {
 fn display_popover(app: &tauri::AppHandle) {
     if let Some(menu) = app.get_webview_window("tray-menu") { let _ = menu.hide(); }
     if let Some(window) = app.get_webview_window(WINDOW_LABEL) {
+        #[cfg(windows)]
+        {
+            let _ = window.unminimize();
+            // Before the first tray interaction the positioner has no tray coordinates.
+            if window.move_window(Position::TrayCenter).is_err() {
+                let _ = window.center();
+            }
+        }
+        #[cfg(not(windows))]
         let _ = window.move_window(Position::TrayCenter);
         let _ = window.show();
         let _ = window.set_focus();

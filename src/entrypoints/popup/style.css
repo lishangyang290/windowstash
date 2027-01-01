@@ -4,7 +4,9 @@ body { width: 360px; max-height: 560px; overflow: hidden; background: #fff; }
 .popup-main-shell { display: flex; height: 460px; flex-direction: column; overflow: hidden; }
 .popup-main-shell > .popup-content { flex: 1; background: white; margin: 0 14px 6px; border-radius: 18px; box-shadow: var(--ws-frame); min-height: 0; align-content: start; gap: 14px; padding: 24px 16px; overflow-y: auto; scrollbar-width: none; }
 .popup-main-shell > .popup-content:has(.popup-actions) { align-content: space-between; }
+.popup-main-shell > .popup-content:has(> .window-summary + .name-field),
 .popup-main-shell > .popup-content:has(> .bound-summary + :is(.save-preview, .unchanged-state)) { grid-template-rows: auto 1fr; }
+.window-summary + .name-field,
 .bound-summary + .unchanged-state { align-self: start; }
 .popup-main-shell > .popup-content::-webkit-scrollbar { display: none; }
 .popup-main-shell > .manager-link { flex-shrink: 0; margin-top: auto; }
